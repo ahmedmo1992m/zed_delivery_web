@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSCameraUsageDescription</key>
+    <string>This app needs camera access to upload payment receipts.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>This app needs photo library access to upload payment receipts.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>This app needs location access to update your current position for order delivery.</string>
+
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleURLName</key>
+            <string>com.yourcompany.ridersapeq</string> <key>CFBundleURLSchemes</key>
+            <array>
+                <string>ridersapeqapp</string> </array>
+        </dict>
+    </array>
+</dict>
+</plist>
