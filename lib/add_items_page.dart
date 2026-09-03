@@ -8,6 +8,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+// 🎨 الألوان الموحدة لهوية بنجز بناءً على الشعار الرسمي الجديد
+class BngezTheme {
+  static const Color primaryNavy = Color(0xFF0F172A); // كحلي غامق
+  static const Color accentOrange = Color(0xFFFF6600); // برتقالي حيوي
+  static const Color backgroundLight = Color(0xFFF8FAFC); // خلفية فاتحة ونظيفة
+}
+
 class AddItemsPage extends StatefulWidget {
   final String storeId;
   const AddItemsPage({super.key, required this.storeId});
@@ -68,11 +75,64 @@ class _AddItemsPageState extends State<AddItemsPage>
     super.dispose();
   }
 
-  // 1. الدالة المعدلة: _pickImage()
-  Future _pickImage() async {
+  // 🟢 1. دالة عرض نافذة الاختيار بين المعرض والكاميرا
+  void _showImageSourcePicker() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'اختر مصدر الصورة',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: BngezTheme.primaryNavy,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ListTile(
+                  leading: const Icon(
+                    Icons.photo_library,
+                    color: BngezTheme.accentOrange,
+                  ),
+                  title: const Text('المعرض / الملفات'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _pickImage(ImageSource.gallery);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.camera_alt,
+                    color: BngezTheme.accentOrange,
+                  ),
+                  title: const Text('الكاميرا'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _pickImage(ImageSource.camera);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // 2. الدالة المعدلة: _pickImage(ImageSource source)
+  Future<void> _pickImage(ImageSource source) async {
     final picker = ImagePicker();
     final XFile? image = await picker.pickImage(
-      source: ImageSource.gallery,
+      source: source,
       imageQuality: 80,
     );
     if (image == null) return;
@@ -83,7 +143,6 @@ class _AddItemsPageState extends State<AddItemsPage>
       _uploadedImageUrl = null;
     });
 
-    // 🔴 التعديل هنا: نمرر الـ XFile مباشرةً لدالة الرفع
     final url = await _uploadToImageKit(image);
 
     if (!mounted) return;
@@ -103,11 +162,9 @@ class _AddItemsPageState extends State<AddItemsPage>
     });
   }
 
-  // 2. الدالة المعدلة: _uploadToImageKit()
-  // 🔴 تم تغيير نوع الـ Input من (File file) إلى (XFile xFile)
+  // 3. الدالة المعدلة: _uploadToImageKit()
   Future<String?> _uploadToImageKit(XFile xFile) async {
     try {
-      // 🔴 نستخدم xFile.readAsBytes() لقراءة الـ bytes، ودي بتشتغل على الويب
       final bytes = await xFile.readAsBytes();
       final base64Str = base64Encode(bytes);
       final filename = '${const Uuid().v4()}.jpg';
@@ -177,7 +234,6 @@ class _AddItemsPageState extends State<AddItemsPage>
   Future<void> _saveItem({DocumentSnapshot? editingItem}) async {
     if (!_formKey.currentState!.validate()) return;
 
-    // شرط إجباري لو مفيش صورة مرفوعة
     if (_uploadedImageUrl == null || _uploadedImageUrl!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('يجب رفع صورة الصنف أولاً.')),
@@ -204,7 +260,6 @@ class _AddItemsPageState extends State<AddItemsPage>
     try {
       setState(() => _isLoading = true);
       if (editingItem == null) {
-        // إضافة صنف جديد
         final newDoc = await _firestore.collection('store_items').add(itemData);
         await _firestore
             .collection('categories')
@@ -213,7 +268,6 @@ class _AddItemsPageState extends State<AddItemsPage>
             .doc(newDoc.id)
             .set(itemData);
       } else {
-        // تحديث الصنف الموجود
         await _firestore
             .collection('store_items')
             .doc(editingItem.id)
@@ -227,7 +281,7 @@ class _AddItemsPageState extends State<AddItemsPage>
       }
       setState(() => _isLoading = false);
       _clearForm();
-      _tabController.animateTo(1); // بعد التحديث نروح للتاب الأصناف المضافة
+      _tabController.animateTo(1);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -247,27 +301,23 @@ class _AddItemsPageState extends State<AddItemsPage>
 
   Widget _buildCard({required String title, required Widget child}) {
     return Card(
-      elevation: 6,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      elevation: 4,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-              ],
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: BngezTheme.primaryNavy,
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             child,
           ],
         ),
@@ -281,40 +331,64 @@ class _AddItemsPageState extends State<AddItemsPage>
         ..._sizes.asMap().entries.map((entry) {
           final i = entry.key;
           final data = entry.value;
-          return Row(
-            children: [
-              Expanded(
-                flex: 5,
-                child: TextFormField(
-                  initialValue: data['name'],
-                  decoration: const InputDecoration(labelText: 'اسم الحجم'),
-                  onChanged: (v) => data['name'] = v,
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: TextFormField(
+                    initialValue: data['name'],
+                    decoration: InputDecoration(
+                      labelText: 'اسم الحجم',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onChanged: (v) => data['name'] = v,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: TextFormField(
-                  initialValue: data['price']?.toString(),
-                  decoration: const InputDecoration(labelText: 'سعر'),
-                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (v) => data['price'] = double.tryParse(v) ?? 0,
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    initialValue: data['price']?.toString(),
+                    decoration: InputDecoration(
+                      labelText: 'سعر',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (v) => data['price'] = double.tryParse(v) ?? 0,
+                  ),
                 ),
-              ),
-              IconButton(
-                onPressed: () => _removeSize(i),
-                icon: const Icon(Icons.delete, color: Colors.red),
-              ),
-            ],
+                IconButton(
+                  onPressed: () => _removeSize(i),
+                  icon: const Icon(Icons.delete, color: Colors.red),
+                ),
+              ],
+            ),
           );
         }),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Align(
           alignment: Alignment.centerRight,
           child: ElevatedButton.icon(
             onPressed: _addSizeRow,
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة حجم'),
+            icon: const Icon(Icons.add, color: Colors.white),
+            label: const Text(
+              'إضافة حجم',
+              style: TextStyle(color: Colors.white),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: BngezTheme.accentOrange,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
           ),
         ),
       ],
@@ -327,47 +401,70 @@ class _AddItemsPageState extends State<AddItemsPage>
         ..._addons.asMap().entries.map((entry) {
           final i = entry.key;
           final data = entry.value;
-          return Row(
-            children: [
-              Expanded(
-                flex: 5,
-                child: TextFormField(
-                  initialValue: data['name'],
-                  decoration: const InputDecoration(labelText: 'اسم الإضافة'),
-                  onChanged: (v) => data['name'] = v,
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8.0),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: TextFormField(
+                    initialValue: data['name'],
+                    decoration: InputDecoration(
+                      labelText: 'اسم الإضافة',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onChanged: (v) => data['name'] = v,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: TextFormField(
-                  initialValue: data['price']?.toString(),
-                  decoration: const InputDecoration(labelText: 'سعر'),
-                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (v) => data['price'] = double.tryParse(v) ?? 0,
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    initialValue: data['price']?.toString(),
+                    decoration: InputDecoration(
+                      labelText: 'سعر',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (v) => data['price'] = double.tryParse(v) ?? 0,
+                  ),
                 ),
-              ),
-              IconButton(
-                onPressed: () => _removeAddon(i),
-                icon: const Icon(Icons.delete, color: Colors.red),
-              ),
-            ],
+                IconButton(
+                  onPressed: () => _removeAddon(i),
+                  icon: const Icon(Icons.delete, color: Colors.red),
+                ),
+              ],
+            ),
           );
         }),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Align(
           alignment: Alignment.centerRight,
           child: ElevatedButton.icon(
             onPressed: _addAddonRow,
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة إضافة'),
+            icon: const Icon(Icons.add, color: Colors.white),
+            label: const Text(
+              'إضافة إضافة',
+              style: TextStyle(color: Colors.white),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: BngezTheme.accentOrange,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
           ),
         ),
       ],
     );
   }
 
-  // دالة مساعدة لعرض الصورة سواء من ملف مؤقت (XFile) أو من رابط سيرفر (URL)
   Widget _buildImageWidget(
     String? imageUrl,
     XFile? pickedFile, {
@@ -375,7 +472,6 @@ class _AddItemsPageState extends State<AddItemsPage>
     double width = double.infinity,
   }) {
     if (pickedFile != null) {
-      // حالة الصورة المحددة حديثاً (باستخدام Memory)
       return FutureBuilder<Uint8List>(
         future: pickedFile.readAsBytes(),
         builder: (context, snapshot) {
@@ -391,12 +487,13 @@ class _AddItemsPageState extends State<AddItemsPage>
           return SizedBox(
             height: height,
             width: width,
-            child: const Center(child: CircularProgressIndicator()),
+            child: const Center(
+              child: CircularProgressIndicator(color: BngezTheme.accentOrange),
+            ),
           );
         },
       );
     } else if (imageUrl != null && imageUrl.isNotEmpty) {
-      // حالة الصورة المرفوعة سابقاً (من الرابط)
       return Image.network(
         imageUrl,
         height: height,
@@ -404,7 +501,6 @@ class _AddItemsPageState extends State<AddItemsPage>
         fit: BoxFit.cover,
       );
     } else {
-      // لا توجد صورة
       return SizedBox(
         height: height,
         width: width,
@@ -429,34 +525,52 @@ class _AddItemsPageState extends State<AddItemsPage>
                 children: [
                   TextFormField(
                     controller: _nameController,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'اسم الصنف',
-                      prefixIcon: Icon(Icons.note_alt),
+                      prefixIcon: const Icon(
+                        Icons.note_alt,
+                        color: BngezTheme.primaryNavy,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? 'اكتب اسم الصنف'
                         : null,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   TextFormField(
                     controller: _descController,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'وصف مختصر',
-                      prefixIcon: Icon(Icons.description),
+                      prefixIcon: const Icon(
+                        Icons.description,
+                        color: BngezTheme.primaryNavy,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     maxLines: 2,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
                         child: TextFormField(
                           controller: _priceController,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'السعر الأساسي',
-                            prefixIcon: Icon(Icons.attach_money),
+                            prefixIcon: const Icon(
+                              Icons.attach_money,
+                              color: BngezTheme.primaryNavy,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
-                          keyboardType: TextInputType.numberWithOptions(
+                          keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
                           ),
                           validator: (v) =>
@@ -464,8 +578,7 @@ class _AddItemsPageState extends State<AddItemsPage>
                                   (v == null || v.trim().isEmpty))
                               ? 'حط سعر أو أضف أحجام'
                               : null,
-                          enabled: _sizes
-                              .isEmpty, // إذا فيه أحجام، مفيش داعي لسعر أساسي
+                          enabled: _sizes.isEmpty,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -473,16 +586,22 @@ class _AddItemsPageState extends State<AddItemsPage>
                         width: 120,
                         child: TextFormField(
                           controller: _sortController,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'ترتيب',
-                            prefixIcon: Icon(Icons.format_list_numbered),
+                            prefixIcon: const Icon(
+                              Icons.format_list_numbered,
+                              color: BngezTheme.primaryNavy,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                           keyboardType: TextInputType.number,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   StreamBuilder<QuerySnapshot>(
                     stream: _firestore
                         .collection('categories')
@@ -492,20 +611,29 @@ class _AddItemsPageState extends State<AddItemsPage>
                       if (snap.hasError) {
                         return const Text('خطأ في جلب الاقسام');
                       }
-
-                      if (!snap.hasData) return const LinearProgressIndicator();
+                      if (!snap.hasData) {
+                        return const LinearProgressIndicator(
+                          color: BngezTheme.accentOrange,
+                        );
+                      }
                       final docs = snap.data!.docs;
                       return DropdownButtonFormField<String>(
                         value: _selectedCategoryId?.isNotEmpty == true
                             ? _selectedCategoryId
-                            : null, // نستخدم null هنا بدلاً من '' عشان Dropdown
-                        decoration: const InputDecoration(
+                            : null,
+                        decoration: InputDecoration(
                           labelText: 'القسم',
-                          prefixIcon: Icon(Icons.category),
+                          prefixIcon: const Icon(
+                            Icons.category,
+                            color: BngezTheme.primaryNavy,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                         items: [
                           const DropdownMenuItem(
-                            value: null, // نستخدم null هنا بدلاً من ''
+                            value: null,
                             child: Text('اختار قسم'),
                           ),
                           ...docs.map(
@@ -525,29 +653,47 @@ class _AddItemsPageState extends State<AddItemsPage>
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      const Text('التوفر'),
+                      const Text(
+                        'التوفر',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: BngezTheme.primaryNavy,
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Switch(
                         value: _available,
+                        activeColor: BngezTheme.accentOrange,
                         onChanged: (v) => setState(() => _available = v),
                       ),
                       const Spacer(),
+                      // 🟢 الضغط هنا يفتح القائمة الاختيارية بين الكاميرا والملفات
                       ElevatedButton.icon(
-                        onPressed: _pickImage,
-                        icon: const Icon(Icons.photo_camera),
-                        label: const Text('اختار صورة'),
+                        onPressed: _showImageSourcePicker,
+                        icon: const Icon(
+                          Icons.photo_camera,
+                          color: Colors.white,
+                        ),
+                        label: const Text(
+                          'اختار صورة',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: BngezTheme.primaryNavy,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                  // استخدام الـ Widget المعدّل للعرض
                   if (_pickedXFile != null || _uploadedImageUrl != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                       child: _buildImageWidget(_uploadedImageUrl, _pickedXFile),
                     ),
                     const SizedBox(height: 8),
-                    // شريط حالة الرفع
                     Row(
                       children: [
                         Expanded(
@@ -557,16 +703,15 @@ class _AddItemsPageState extends State<AddItemsPage>
                                 : (_uploadedImageUrl == null
                                       ? 'لم يتم رفع الصورة. اختر صورة جديدة.'
                                       : 'الصورة مُرفوعة بنجاح.'),
+                            style: const TextStyle(fontSize: 12),
                           ),
                         ),
-                        // نُظهر زر الرفع فقط لو فشل الرفع الأول
                         if (!_isLoading &&
                             _pickedXFile != null &&
                             _uploadedImageUrl == null)
                           ElevatedButton(
                             onPressed: () async {
                               setState(() => _isLoading = true);
-                              // 🔴 تم تغيير الاستدعاء لـ XFile
                               final url = await _uploadToImageKit(
                                 _pickedXFile!,
                               );
@@ -588,7 +733,13 @@ class _AddItemsPageState extends State<AddItemsPage>
                                 );
                               }
                             },
-                            child: const Text('إعادة رفع الصورة'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: BngezTheme.accentOrange,
+                            ),
+                            child: const Text(
+                              'إعادة رفع',
+                              style: TextStyle(color: Colors.white),
+                            ),
                           ),
                       ],
                     ),
@@ -603,7 +754,6 @@ class _AddItemsPageState extends State<AddItemsPage>
               child: Column(
                 children: [
                   ListTile(
-                    // استخدام الـ Widget المعدّل للعرض في المعاينة
                     leading:
                         _pickedXFile != null ||
                             (_uploadedImageUrl != null &&
@@ -617,11 +767,18 @@ class _AddItemsPageState extends State<AddItemsPage>
                               width: 56,
                             ),
                           )
-                        : const CircleAvatar(child: Icon(Icons.fastfood)),
+                        : const CircleAvatar(
+                            backgroundColor: BngezTheme.primaryNavy,
+                            child: Icon(Icons.fastfood, color: Colors.white),
+                          ),
                     title: Text(
                       _nameController.text.isEmpty
                           ? 'اسم الصنف'
                           : _nameController.text,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: BngezTheme.primaryNavy,
+                      ),
                     ),
                     subtitle: Text(
                       _descController.text.isEmpty
@@ -630,6 +787,10 @@ class _AddItemsPageState extends State<AddItemsPage>
                     ),
                     trailing: Text(
                       '${_sizes.isNotEmpty ? _sizes.first['price'] : (_priceController.text.isEmpty ? '0' : _priceController.text)} EGP',
+                      style: const TextStyle(
+                        color: BngezTheme.accentOrange,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -638,13 +799,17 @@ class _AddItemsPageState extends State<AddItemsPage>
                     children: [
                       if (_sizes.isNotEmpty)
                         ..._sizes.map(
-                          (s) =>
-                              Chip(label: Text('${s['name']} - ${s['price']}')),
+                          (s) => Chip(
+                            backgroundColor: Colors.grey.shade100,
+                            label: Text('${s['name']} - ${s['price']}'),
+                          ),
                         ),
                       if (_addons.isNotEmpty)
                         ..._addons.map(
-                          (a) =>
-                              Chip(label: Text('${a['name']} +${a['price']}')),
+                          (a) => Chip(
+                            backgroundColor: Colors.grey.shade100,
+                            label: Text('${a['name']} +${a['price']}'),
+                          ),
                         ),
                     ],
                   ),
@@ -662,15 +827,28 @@ class _AddItemsPageState extends State<AddItemsPage>
                   ? const SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
-                  : const Icon(Icons.save),
-              label: Text(editingItem == null ? 'حفظ الصنف' : 'تحديث الصنف'),
+                  : const Icon(Icons.save, color: Colors.white),
+              label: Text(
+                editingItem == null ? 'حفظ الصنف' : 'تحديث الصنف',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
               style: ElevatedButton.styleFrom(
+                backgroundColor: BngezTheme.accentOrange,
                 padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
-
             const SizedBox(height: 20),
           ],
         ),
@@ -682,7 +860,7 @@ class _AddItemsPageState extends State<AddItemsPage>
     final data = doc.data() as Map<String, dynamic>;
     final available = data['available'] ?? true;
     return Card(
-      elevation: 5,
+      elevation: 3,
       margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: ListTile(
@@ -696,13 +874,23 @@ class _AddItemsPageState extends State<AddItemsPage>
                   fit: BoxFit.cover,
                 ),
               )
-            : const CircleAvatar(child: Icon(Icons.fastfood)),
-        title: Text(data['name'] ?? ''),
+            : const CircleAvatar(
+                backgroundColor: BngezTheme.primaryNavy,
+                child: Icon(Icons.fastfood, color: Colors.white),
+              ),
+        title: Text(
+          data['name'] ?? '',
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: BngezTheme.primaryNavy,
+          ),
+        ),
         subtitle: Text(
           '${data['description'] ?? ''}\n${data['price'] ?? 0} EGP',
         ),
         isThreeLine: true,
         trailing: PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert, color: BngezTheme.primaryNavy),
           onSelected: (value) async {
             if (value == 'edit') _editItem(doc);
             if (value == 'delete') {
@@ -746,11 +934,21 @@ class _AddItemsPageState extends State<AddItemsPage>
           padding: const EdgeInsets.all(12),
           child: TextField(
             controller: searchController,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'بحث باسم الصنف',
-              prefixIcon: Icon(Icons.search),
+              prefixIcon: const Icon(
+                Icons.search,
+                color: BngezTheme.primaryNavy,
+              ),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(12)),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: BngezTheme.accentOrange,
+                  width: 1.5,
+                ),
               ),
             ),
             onChanged: (v) => setState(() => searchQuery = v.toLowerCase()),
@@ -765,7 +963,11 @@ class _AddItemsPageState extends State<AddItemsPage>
             builder: (context, snap) {
               if (snap.hasError) return const Center(child: Text('حدث خطأ'));
               if (!snap.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const Center(
+                  child: CircularProgressIndicator(
+                    color: BngezTheme.accentOrange,
+                  ),
+                );
               }
               final docs =
                   snap.data!.docs.where((d) {
@@ -796,14 +998,27 @@ class _AddItemsPageState extends State<AddItemsPage>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إضافة وتعديل الأصناف'),
-        backgroundColor: const Color(0xFFA8E6CF),
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [BngezTheme.primaryNavy, Color(0xFF1E293B)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
+        title: const Text(
+          'إضافة وتعديل الأصناف',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        iconTheme: const IconThemeData(color: Colors.white),
+        backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFFA8E6CF), Colors.white],
+            colors: [BngezTheme.backgroundLight, Colors.white],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
@@ -813,18 +1028,18 @@ class _AddItemsPageState extends State<AddItemsPage>
             children: [
               TabBar(
                 controller: _tabController,
-                labelColor: Colors.green[800], // اللون للتاب المحدد
-                unselectedLabelColor: Colors.grey, // اللون للتاب غير المحدد
-                indicatorColor: Colors.green[700], // خط تحت التاب المحدد
+                labelColor: BngezTheme.accentOrange,
+                unselectedLabelColor: Colors.grey,
+                indicatorColor: BngezTheme.accentOrange,
+                labelStyle: const TextStyle(fontWeight: FontWeight.bold),
                 tabs: const [
-                  Tab(text: 'أضف صنف', icon: Icon(Icons.add_box, size: 26)),
+                  Tab(text: 'أضف صنف', icon: Icon(Icons.add_box, size: 24)),
                   Tab(
                     text: 'الأصناف المضافة',
-                    icon: Icon(Icons.list, size: 26),
+                    icon: Icon(Icons.list, size: 24),
                   ),
                 ],
               ),
-
               Expanded(
                 child: TabBarView(
                   controller: _tabController,

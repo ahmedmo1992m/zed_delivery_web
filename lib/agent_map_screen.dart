@@ -1,8 +1,11 @@
+// ignore_for_file: use_build_context_synchronously
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart'; // 💡 استيراد مكتبة flutter_map
 import 'package:latlong2/latlong.dart'; // 💡 استيراد مكتبة latlong2
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:ui' as ui; // 💡 تم إعادة استيراد dart:ui لاستخدام Path و Canvas
+import 'package:url_launcher/url_launcher.dart';
 
 class AgentMapScreen extends StatefulWidget {
   final String managerId; // 💡 تم إضافة managerId هنا
@@ -35,14 +38,17 @@ class _AgentMapScreenState extends State<AgentMapScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: StreamBuilder<QuerySnapshot>(
-        // 💡 بنستمع لتغييرات بيانات المناديب في Firestore التابعين للمدير الحالي
-        stream: FirebaseFirestore.instance
-            .collection('agents')
-            .where(
-              'manager_id',
-              isEqualTo: widget.managerId,
-            ) // 💡 فلترة حسب managerId
-            .snapshots(),
+        // 💡 التعديل هنا: الفلترة أصبحت ديناميكية بناءً على قيمة managerId
+        stream: (widget.managerId.isEmpty || widget.managerId == 'all')
+            ? FirebaseFirestore.instance
+                  .collection('agents')
+                  .where('isOnline', isEqualTo: true)
+                  .snapshots()
+            : FirebaseFirestore.instance
+                  .collection('agents')
+                  .where('manager_id', isEqualTo: widget.managerId)
+                  .where('isOnline', isEqualTo: true)
+                  .snapshots(),
         builder: (context, agentSnapshot) {
           if (agentSnapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -91,52 +97,229 @@ class _AgentMapScreenState extends State<AgentMapScreen> {
               statusText = 'غير متصل';
             }
 
-            // عرض المندوب فقط إذا كان "أون لاين" (ومعاه أو ممعاهوش أوردر)
             if (latitude != null && longitude != null && isOnline) {
               final LatLng position = LatLng(latitude, longitude);
 
+              final String phoneNumber = agentData['agentPhone'] ?? '';
               final marker = Marker(
                 point: position,
                 width: 200,
-                height: 100, // 💡 زيادة الارتفاع لاستيعاب 3 أسطر نصية
-                alignment:
-                    Alignment.topCenter, // عشان السهم يبقى تحت النقطة بالظبط
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withAlpha((0.3 * 255).toInt()),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
+                height: 100,
+                alignment: Alignment.topCenter,
+                child: GestureDetector(
+                  // 💡 إضافة GestureDetector للاستجابة للضغط
+                  onTap: () async {
+                    // إظهار تحميل بسيط قبل فتح الديالوج
+                    showDialog(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (context) =>
+                          const Center(child: CircularProgressIndicator()),
+                    );
+
+                    // في الجزء الخاص بـ orders
+                    final ordersSnap = await FirebaseFirestore.instance
+                        .collection('orders')
+                        .where(
+                          'agentId',
+                          isEqualTo: doc.id,
+                        ) // لاحظ التعديل هنا: agentId بدون شرطة
+                        .where('status', isEqualTo: 'accepted')
+                        .get();
+
+                    // في الجزء الخاص بـ client_orders
+                    final clientOrdersSnap = await FirebaseFirestore.instance
+                        .collection('client_orders')
+                        .where(
+                          'agentId',
+                          isEqualTo: doc.id,
+                        ) // لاحظ التعديل هنا: agentId بدون شرطة
+                        .where('status', isEqualTo: 'accepted')
+                        .get();
+                    if (!mounted) return;
+                    // إغلاق ديالوج التحميل
+                    Navigator.pop(context);
+
+                    // دمج النتائج في قائمة واحدة
+                    List<QueryDocumentSnapshot> allOrders = [
+                      ...ordersSnap.docs,
+                      ...clientOrdersSnap.docs,
+                    ];
+                    if (!mounted) return;
+                    // فتح الديالوج بالبيانات
+                    showDialog(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        title: Text(
+                          'طلبات المندوب: $agentName',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        content: SizedBox(
+                          width: double.maxFinite,
+                          child: allOrders.isEmpty
+                              ? const Padding(
+                                  padding: EdgeInsets.all(20.0),
+                                  child: Text(
+                                    'لا توجد طلبات نشطة حالياً.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                )
+                              : ListView.builder(
+                                  shrinkWrap: true,
+                                  itemCount: allOrders.length,
+                                  itemBuilder: (context, index) {
+                                    var orderData =
+                                        allOrders[index].data()
+                                            as Map<String, dynamic>;
+                                    String collection =
+                                        allOrders[index].reference.parent.id;
+                                    String title = (collection == 'orders')
+                                        ? (orderData['storeName'] ?? 'طلب محل')
+                                        : (orderData['orderDescription'] ??
+                                              'طلب توصيل');
+
+                                    Timestamp? acceptedAt =
+                                        orderData['acceptedAt'] as Timestamp?;
+                                    String timePassed = "جاري الحساب...";
+                                    if (acceptedAt != null) {
+                                      final diff = DateTime.now().difference(
+                                        acceptedAt.toDate(),
+                                      );
+                                      timePassed =
+                                          "${diff.inHours}س و ${diff.inMinutes.remainder(60)}د";
+                                    }
+
+                                    return Card(
+                                      elevation: 2,
+                                      margin: const EdgeInsets.symmetric(
+                                        vertical: 6,
+                                      ),
+                                      child: ListTile(
+                                        leading: Icon(
+                                          collection == 'orders'
+                                              ? Icons.restaurant
+                                              : Icons.delivery_dining,
+                                          color: Colors.blue,
+                                        ),
+                                        title: Text(
+                                          title,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        subtitle: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              'المستلم: ${orderData['customerAddress'] ?? 'غير محدد'}',
+                                            ),
+                                            Text(
+                                              'مدة التوصيل: $timePassed',
+                                              style: const TextStyle(
+                                                color: Colors.red,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                        actionsPadding: const EdgeInsets.all(10),
+                        actions: [
+                          Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context),
+                                child: const Text('إغلاق'),
+                              ),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.phone, size: 18),
+                                label: const Text('اتصال'),
+                                onPressed: () async {
+                                  final Uri url = Uri(
+                                    scheme: 'tel',
+                                    path: phoneNumber,
+                                  );
+                                  if (await canLaunchUrl(url)) {
+                                    await launchUrl(url);
+                                  }
+                                },
+                              ),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.map, size: 18),
+                                label: const Text('الخريطة'),
+                                onPressed: () async {
+                                  final Uri url = Uri.parse(
+                                    'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
+                                  );
+                                  if (await canLaunchUrl(url)) {
+                                    await launchUrl(
+                                      url,
+                                      mode: LaunchMode.externalApplication,
+                                    );
+                                  }
+                                },
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      child: Text(
-                        // ⭐⭐ التعديل الرئيسي: عرض activeOrdersCount ⭐⭐
-                        '$agentName\n$statusText',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 14, // 💡 تصغير الخط قليلاً لاستيعاب 3 أسطر
-                          fontWeight: FontWeight.bold,
+                    );
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black26, blurRadius: 4),
+                          ],
+                        ),
+                        child: Text(
+                          '$agentName\n$statusText',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                    ),
-                    // 💡 السهم الصغير تحت اسم المندوب
-                    CustomPaint(
-                      painter: _ArrowPainter(), // دالة الرسم للسهم
-                      child: const SizedBox(width: 20, height: 10), // حجم السهم
-                    ),
-                  ],
+                      CustomPaint(
+                        painter: _ArrowPainter(),
+                        child: const SizedBox(width: 20, height: 10),
+                      ),
+                    ],
+                  ),
                 ),
               );
               _markers.add(marker); // إضافة الـ marker للقائمة
@@ -169,16 +352,21 @@ class _AgentMapScreenState extends State<AgentMapScreen> {
             mapController: _mapController, // ربط المتحكم بالخريطة
             options: MapOptions(
               initialCenter: initialCameraPosition,
-              initialZoom: 10.0, // مستوى التكبير الأولي
-              maxZoom: 18.0, // أقصى تكبير
-              minZoom: 3.0, // أدنى تكبير
+              initialZoom: 12.0,
+              maxZoom: 17.0, // قلل الرقم ده شوية عشان الخريطة متبقاش تقيلة
+              minZoom: 3.0,
             ),
             children: [
               // 💡 طبقة الـ Tile (الخريطة نفسها)
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName:
-                    'com.example.ridersapeq', // اسم الباكيج بتاعك
+                userAgentPackageName: 'com.example.ridersapeq',
+                // التعديل هنا:
+                tileProvider: NetworkTileProvider(),
+                // إضافة خاصية التخزين المؤقت (مهم جداً)
+                maxNativeZoom: 19,
+                // إضافة هاندلر لتقليل التحميل المفرط
+                retinaMode: false, // لو الخريطة بتغيب، جرب تخليها false
               ),
               // 💡 طبقة الـ Markers (علامات المناديب)
               MarkerLayer(

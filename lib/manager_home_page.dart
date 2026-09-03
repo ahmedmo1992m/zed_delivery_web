@@ -1,21 +1,25 @@
+// ignore_for_file: use_build_context_synchronously
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart'; // For making phone calls
-import 'dart:async'; // For StreamSubscription
-import 'manager_agents_page.dart'; // Make sure this path is correct
-import 'mandoob_login_page.dart'; // Make sure this path is correct
-import 'manager_pending_orders_page.dart'; // Make sure this path is correct
+import 'package:url_launcher/url_launcher.dart';
+import 'dart:async';
+import 'manager_agents_page.dart';
+import 'mandoob_login_page.dart';
+import 'manager_pending_orders_page.dart';
 import 'create_client_order_page.dart';
+import 'package:flutter/services.dart';
+import 'manager_finished_orders_page.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 class ManagerHomePage extends StatefulWidget {
   final String managerName;
-  final String managerId; // معرف المدير، يتم تمريره هنا
+  final String managerId;
 
   const ManagerHomePage({
     super.key,
     required this.managerName,
-    required this.managerId, // يجب أن يكون managerId مطلوبًا هنا
+    required this.managerId,
   });
 
   @override
@@ -23,10 +27,10 @@ class ManagerHomePage extends StatefulWidget {
 }
 
 class _ManagerHomePageState extends State<ManagerHomePage> {
-  Map<String, dynamic>? _managerData; // To store current manager's data
+  DateTime? _lastPressedAt;
+  Map<String, dynamic>? _managerData;
   StreamSubscription<DocumentSnapshot>? _managerDataSubscription;
 
-  // Controllers for adding new store dialog
   final TextEditingController _newStoreNameController = TextEditingController();
   final TextEditingController _newStorePhoneController =
       TextEditingController();
@@ -36,13 +40,46 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
       TextEditingController();
   final TextEditingController _newStorePasswordController =
       TextEditingController();
-  // 💡 إضافة متحكم جديد لمعرف المحل
   final TextEditingController _newStoreIdController = TextEditingController();
+
+  // الألوان المستوحاة من اللوجو (برتقالي + كحلي داكن)
+  final Color primaryBrandColor = const Color(0xFFFF6600); // البرتقالي الحماسي
+  final Color darkNavyColor = const Color(0xFF1A2238); // الكحلي الداكن الفخم
 
   @override
   void initState() {
     super.initState();
-    _listenToManagerData(); // Start listening to manager's data
+    _listenToManagerData();
+    _saveManagerFCMToken();
+  }
+
+  Future<void> _saveManagerFCMToken() async {
+    try {
+      String? token = await FirebaseMessaging.instance.getToken();
+      if (token != null) {
+        await FirebaseFirestore.instance
+            .collection('managers')
+            .doc(widget.managerId)
+            .update({'fcmToken': token});
+        debugPrint('تم تحديث FCM Token بنجاح: $token');
+      }
+    } catch (e) {
+      debugPrint('خطأ في تحديث FCM Token: $e');
+    }
+  }
+
+  Future<void> _clearManagerFCMToken() async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('managers')
+          .doc(widget.managerId)
+          .update({'fcmToken': FieldValue.delete()});
+
+      await FirebaseMessaging.instance.deleteToken();
+      debugPrint('تم مسح FCM Token بنجاح عند تسجيل الخروج');
+    } catch (e) {
+      debugPrint('خطأ أثناء مسح FCM Token: $e');
+    }
   }
 
   @override
@@ -53,11 +90,10 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
     _newStoreAddressController.dispose();
     _newStoreRegionController.dispose();
     _newStorePasswordController.dispose();
-    _newStoreIdController.dispose(); // 💡 التخلص من المتحكم الجديد
+    _newStoreIdController.dispose();
     super.dispose();
   }
 
-  // Listen to real-time updates for the manager's own document
   void _listenToManagerData() {
     _managerDataSubscription = FirebaseFirestore.instance
         .collection('managers')
@@ -69,7 +105,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
               setState(() {
                 _managerData = snapshot.data() as Map<String, dynamic>;
               });
-              _checkManagerDuesAndSuspend(); // Check manager's dues on update
+              _checkManagerDuesAndSuspend();
             }
           },
           onError: (error) {
@@ -83,14 +119,133 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
         );
   }
 
-  // Function to handle manager logout (now as a bottom sheet)
+  void _showEditProfileDialog() {
+    final nameController = TextEditingController(text: _managerData?['name']);
+    final oldPasswordController = TextEditingController();
+    final newPasswordController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Icon(Icons.edit_note, color: primaryBrandColor, size: 30),
+            const SizedBox(width: 10),
+            const Text(
+              'تعديل بياناتي',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: InputDecoration(
+                  labelText: 'الاسم الجديد',
+                  prefixIcon: const Icon(Icons.person_outline),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: primaryBrandColor, width: 2),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 15),
+              TextField(
+                controller: oldPasswordController,
+                decoration: InputDecoration(
+                  labelText: 'كلمة السر القديمة',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: primaryBrandColor, width: 2),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                obscureText: true,
+              ),
+              const SizedBox(height: 15),
+              TextField(
+                controller: newPasswordController,
+                decoration: InputDecoration(
+                  labelText: 'كلمة السر الجديدة (اختياري)',
+                  prefixIcon: const Icon(Icons.lock_person_outlined),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: primaryBrandColor, width: 2),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                obscureText: true,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryBrandColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () async {
+              if (_managerData?['password'] == oldPasswordController.text) {
+                final updateData = {'managerName': nameController.text};
+                if (newPasswordController.text.isNotEmpty) {
+                  updateData['password'] = newPasswordController.text;
+                }
+
+                await FirebaseFirestore.instance
+                    .collection('managers')
+                    .doc(widget.managerId)
+                    .update(updateData);
+
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('تم تحديث البيانات بنجاح'),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('كلمة السر القديمة غير صحيحة'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            },
+            child: const Text('حفظ التغييرات'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showLogoutBottomSheet() async {
-    // 💡 ننتظر هنا حتى يتم إغلاق الـ BottomSheet بالكامل
     await showModalBottomSheet(
       context: context,
       builder: (BuildContext dialogContext) {
         return Directionality(
-          textDirection: TextDirection.rtl, // Right-to-left for Arabic
+          textDirection: TextDirection.rtl,
           child: Container(
             padding: const EdgeInsets.all(20),
             height: 200,
@@ -99,46 +254,78 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 const Text(
-                  'هل أنت متأكد أنك تريد تسجيل الخروج؟',
+                  'متأكد من تسجيل الخروج؟',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: <Widget>[
-                    ElevatedButton(
-                      onPressed: () async {
-                        final prefs = await SharedPreferences.getInstance();
-                        await prefs.clear(); // Clear all stored user data
+                  children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () {
+                          showDialog(
+                            context: dialogContext,
+                            builder: (confirmContext) => AlertDialog(
+                              title: const Text('تأكيد تسجيل الخروج'),
+                              content: const Text('هل متأكد من تسجيل الخروج؟'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(confirmContext),
+                                  child: const Text('إلغاء'),
+                                ),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.red,
+                                  ),
+                                  onPressed: () async {
+                                    await _clearManagerFCMToken();
 
-                        // 💡 نقوم بإغلاق الـ BottomSheet هنا
-                        if (!dialogContext.mounted) return;
-                        Navigator.of(dialogContext).pop();
-                        // بعد الـ pop، الكود الموجود خارج الـ builder (بعد await showModalBottomSheet) هو اللي هيتنفذ
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                                    final prefs =
+                                        await SharedPreferences.getInstance();
+                                    await prefs.clear();
+
+                                    if (!confirmContext.mounted) return;
+                                    Navigator.pop(confirmContext);
+                                    Navigator.pop(dialogContext);
+
+                                    if (!context.mounted) return;
+                                    Navigator.pushAndRemoveUntil(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) =>
+                                            const MandoobLoginPage(),
+                                      ),
+                                      (route) => false,
+                                    );
+                                  },
+                                  child: const Text(
+                                    'موافق',
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        child: const Text('تسجيل الخروج'),
                       ),
-                      child: const Text('تسجيل الخروج'),
                     ),
-                    ElevatedButton(
-                      onPressed: () {
-                        if (!dialogContext.mounted) return;
-                        Navigator.of(dialogContext).pop(); // Close bottom sheet
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFB39DDB),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                    const SizedBox(width: 15),
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('إلغاء'),
                       ),
-                      child: const Text('إلغاء'),
                     ),
                   ],
                 ),
@@ -147,18 +334,9 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
           ),
         );
       },
-    ); // 💡 الـ await هنا هيضمن إن الـ BottomSheet اتقفل
-
-    // 💡 هذا الكود سيتم تنفيذه فقط بعد أن يتم إغلاق الـ BottomSheet بالكامل
-    if (!mounted) return; // إعادة فحص mounted status
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (context) => const MandoobLoginPage()),
-      (Route<dynamic> route) => false,
     );
   }
 
-  // Function to make a phone call
   Future<void> _launchCaller(String phoneNumber) async {
     final Uri launchUri = Uri(scheme: 'tel', path: phoneNumber);
     if (await canLaunchUrl(launchUri)) {
@@ -171,40 +349,20 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
     }
   }
 
-  // Function to show Manager's Financial Details as a bottom sheet
   Future<void> _showManagerFinancialsBottomSheet() async {
     await showModalBottomSheet(
       context: context,
-      isScrollControlled: true, // Allow content to be scrollable
+      isScrollControlled: true,
       builder: (BuildContext context) {
         bool isManagerActive = _managerData?['isActive'] ?? true;
-        // 💡 جلب إجمالي الأرباح ونسبة العمولة من حقل 'totalEarnings' و 'commissionRate'
-        double managerTotalEarnings = (_managerData?['totalEarnings'] is num)
-            ? _managerData!['totalEarnings'].toDouble()
-            : 0.0;
-        // 💡 استخدام حقل 'commissionRate' من Firestore مباشرة
-        double managerCommissionRate = (_managerData?['commissionRate'] is num)
-            ? _managerData!['commissionRate'].toDouble()
-            : 0.0; // Default to 0.0 if not found
-
-        // 💡 حساب المستحق على المدير دفعه بناءً على الأرباح والنسبة
-        double managerCalculatedDues =
-            managerTotalEarnings * managerCommissionRate;
-
-        double managerDuesLimit = (_managerData?['duesLimit'] is num)
-            ? _managerData!['duesLimit'].toDouble()
-            : 0.0;
         String? managerPaymentPhoneNumber = _managerData?['paymentPhoneNumber'];
 
         return Directionality(
-          textDirection: TextDirection.rtl, // Right-to-left for Arabic
+          textDirection: TextDirection.rtl,
           child: SingleChildScrollView(
             child: Container(
               padding: const EdgeInsets.all(20),
-              // Use MediaQuery to make it responsive to keyboard and content
-              height:
-                  MediaQuery.of(context).size.height *
-                  0.75, // 75% of screen height
+              height: MediaQuery.of(context).size.height * 0.75,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,12 +370,12 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'تفاصيل الأرباح والمستحقات',
+                      Text(
+                        'تفاصيل المستحقات',
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF673AB7),
+                          color: darkNavyColor,
                         ),
                       ),
                       IconButton(
@@ -229,7 +387,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                   const Divider(),
                   const SizedBox(height: 10),
                   Text(
-                    'إجمالي أرباحك من المناديب: ${managerTotalEarnings.toStringAsFixed(2)} جنيه',
+                    'الاجمالي من التوصيل: ${((_managerData?['totalEarnings'] ?? 0.0) as num).toDouble().toStringAsFixed(2)} جنيه',
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -238,7 +396,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'المستحق عليك للدفع: ${managerCalculatedDues.toStringAsFixed(2)} جنيه', // 💡 عرض المبلغ المحسوب
+                    'المستحق الحالي: ${((_managerData?['calculatedDues'] ?? 0.0) as num).toDouble().toStringAsFixed(2)} جنيه',
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -247,7 +405,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'حد المستحقات عليك: ${managerDuesLimit.toStringAsFixed(2)} جنيه',
+                    'يرجى سداد المستحق الحالي قبل ان يصل لهذا الحد: ${((_managerData?['duesLimit'] ?? 0.0) as num).toDouble().toStringAsFixed(2)} جنيه',
                     style: const TextStyle(fontSize: 16, color: Colors.grey),
                   ),
                   const SizedBox(height: 10),
@@ -264,10 +422,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
-                          icon: const Icon(
-                            Icons.call,
-                            color: Color(0xFF673AB7),
-                          ),
+                          icon: Icon(Icons.call, color: primaryBrandColor),
                           onPressed: () =>
                               _launchCaller(managerPaymentPhoneNumber),
                           tooltip: 'اتصال برقم الدفع',
@@ -286,7 +441,6 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                         color: Colors.red,
                       ),
                     ),
-                  // Add more financial details or graphs if needed
                 ],
               ),
             ),
@@ -296,39 +450,23 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
     );
   }
 
-  // Function to check manager's dues and suspend account if necessary
   Future<void> _checkManagerDuesAndSuspend() async {
     if (_managerData == null) return;
 
-    // 💡 جلب إجمالي الأرباح ونسبة العمولة من حقل 'totalEarnings' و 'commissionRate'
-    double managerTotalEarnings = (_managerData!['totalEarnings'] is num)
-        ? _managerData!['totalEarnings'].toDouble()
+    double managerCalculatedDues = (_managerData?['calculatedDues'] is num)
+        ? _managerData!['calculatedDues'].toDouble()
         : 0.0;
-    double managerCommissionRate =
-        (_managerData!['commissionRate']
-            is num) // 💡 استخدام حقل 'commissionRate'
-        ? _managerData!['commissionRate'].toDouble()
-        : 0.0; // Default to 0.0 if not found
-
-    // 💡 حساب المستحق على المدير دفعه بناءً على الأرباح والنسبة
-    double managerCalculatedDues = managerTotalEarnings * managerCommissionRate;
-
     double managerDuesLimit = (_managerData?['duesLimit'] is num)
         ? _managerData!['duesLimit'].toDouble()
         : 0.0;
     bool managerIsActive = _managerData!['isActive'] ?? true;
     String? managerPaymentPhoneNumber = _managerData!['paymentPhoneNumber'];
 
-    if (managerDuesLimit <= 0) {
-      // Avoid division by zero or illogical limits
-      return;
-    }
+    if (managerDuesLimit <= 0) return;
 
-    // 💡 استخدام managerCalculatedDues في حساب النسبة المئوية
     double percentage = (managerCalculatedDues / managerDuesLimit) * 100;
 
     if (percentage >= 100 && managerIsActive) {
-      // Manager account suspension
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -344,7 +482,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                 ),
               ),
               Text(
-                'الرجاء سداد المبلغ المستحق: ${managerCalculatedDues.toStringAsFixed(2)} جنيه', // 💡 عرض المبلغ المحسوب
+                'الرجاء سداد المبلغ المستحق: ${managerCalculatedDues.toStringAsFixed(2)} جنيه',
                 textAlign: TextAlign.right,
                 style: const TextStyle(color: Colors.white),
               ),
@@ -366,11 +504,6 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
                     ),
                   ],
                 ),
-              const Text(
-                'سيتم إيقاف جميع المناديب التابعين لك.',
-                textAlign: TextAlign.right,
-                style: TextStyle(color: Colors.white),
-              ),
             ],
           ),
           backgroundColor: Colors.red,
@@ -378,13 +511,11 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
         ),
       );
 
-      // Update manager's isActive status
       await FirebaseFirestore.instance
           .collection('managers')
           .doc(widget.managerId)
           .update({'isActive': false});
 
-      // Update all agents under this manager to isActive: false
       QuerySnapshot agentsSnapshot = await FirebaseFirestore.instance
           .collection('agents')
           .where('manager_id', isEqualTo: widget.managerId)
@@ -396,7 +527,6 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
       }
       await batch.commit();
 
-      // Force logout the manager
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(
         context,
@@ -404,11 +534,7 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
         (Route<dynamic> route) => false,
       );
     } else if (percentage >= 80 && percentage < 100 && managerIsActive) {
-      // Warning for 80% threshold
       if (!mounted) return;
-      debugPrint(
-        'Manager Dues Warning: Percentage is ${percentage.toStringAsFixed(2)}%',
-      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -430,188 +556,268 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
   Widget build(BuildContext context) {
     bool isManagerActive = _managerData?['isActive'] ?? true;
 
-    // 💡 جلب إجمالي الأرباح ونسبة العمولة هنا أيضاً لحساب الحدود في الـ UI
-    double managerTotalEarnings = (_managerData?['totalEarnings'] is num)
-        ? _managerData!['totalEarnings'].toDouble()
+    double calculatedDues = (_managerData?['calculatedDues'] is num)
+        ? _managerData!['calculatedDues'].toDouble()
         : 0.0;
-    double managerCommissionRate =
-        (_managerData?['commissionRate']
-            is num) // 💡 استخدام حقل 'commissionRate'
-        ? _managerData!['commissionRate'].toDouble()
-        : 0.0;
-    double managerCalculatedDuesForUI =
-        managerTotalEarnings * managerCommissionRate;
+
     double managerDuesLimit = (_managerData?['duesLimit'] is num)
         ? _managerData!['duesLimit'].toDouble()
         : 0.0;
 
-    // 💡 حساب النسبة المئوية للمستحقات لعرضها في الـ UI
     double currentDuesPercentage = (managerDuesLimit > 0)
-        ? (managerCalculatedDuesForUI / managerDuesLimit) * 100
+        ? (calculatedDues / managerDuesLimit) * 100
         : 0.0;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'لوحة تحكم المدير',
-          style: TextStyle(color: Colors.white),
-        ),
-        backgroundColor: const Color(0xFFB39DDB),
-        actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.account_balance_wallet,
-              color: Colors.white,
-            ), // 💡 أيقونة أرباح المدير
-            onPressed: isManagerActive
-                ? () {
-                    _showManagerFinancialsBottomSheet(); // دالة عرض أرباح المدير
-                  }
-                : null,
-            tooltip: 'تفاصيل الأرباح والمستحقات',
-          ),
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white),
-            onPressed:
-                _showLogoutBottomSheet, // 💡 استدعاء الـ bottom sheet للخروج
-            tooltip: 'تسجيل الخروج',
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // معلومات المدير الأساسية (بدون تفاصيل الأرباح والمستحقات هنا)
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 15),
-              decoration: BoxDecoration(
-                color: Colors.deepPurple.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color:
-                      (isManagerActive &&
-                          currentDuesPercentage >=
-                              80) // 💡 استخدام النسبة المحسوبة
-                      ? Colors.orange.shade700
-                      : (!isManagerActive
-                            ? Colors.red.shade700
-                            : Colors.transparent),
-                  width: 2,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'أهلاً بك يا أستاذ : ${widget.managerName}',
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF673AB7),
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    'معرف المدير (ID): ${widget.managerId}',
-                    style: const TextStyle(fontSize: 15, color: Colors.grey),
-                  ),
-                  const SizedBox(height: 10),
-                  if (!isManagerActive)
-                    const Text(
-                      'حسابك موقوف. يرجى التواصل مع الإدارة للسداد.',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.red,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            // الأزرار الرئيسية في منتصف الصفحة
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // 🆕 1. زر إنشاء أوردر توصيل (الزر الجديد)
-                    _buildFeatureButton(
-                      context,
-                      'إنشاء أوردر توصيل', // اسم الزرار
-                      Icons.add_shopping_cart, // أيقونة عربية التسوق
-                      isManagerActive
-                          ? () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      CreateClientOrderPage(), // 👈 الصفحة الجديدة
-                                ),
-                              );
-                            }
-                          : null,
-                      buttonColor: const Color.fromARGB(
-                        255,
-                        8,
-                        218,
-                        61,
-                      ), // لون مميز (أخضر مزرق)
-                    ),
-                    const SizedBox(height: 20),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) async {
+        if (didPop) return;
 
-                    _buildFeatureButton(
-                      context,
-                      'إدارة المناديب',
-                      Icons.people_alt,
-                      isManagerActive
-                          ? () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => ManagerAgentsPage(
-                                    managerId: widget.managerId,
-                                  ),
-                                ),
-                              );
-                            }
-                          : null,
-                    ),
-                    const SizedBox(height: 20),
-                    _buildFeatureButton(
-                      context,
-                      'الطلبات المعلقة',
-                      Icons.list_alt,
-                      isManagerActive
-                          ? () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => ManagerPendingOrdersPage(
-                                    managerId: widget
-                                        .managerId, // 💡 تم تمرير managerId هنا
-                                  ),
-                                ),
-                              );
-                            }
-                          : null,
-                    ),
-                    const SizedBox(height: 20), // 💡 مسافة بين الأزرار
-                  ],
-                ),
+        final now = DateTime.now();
+        const maxDuration = Duration(seconds: 2);
+
+        if (_lastPressedAt == null ||
+            now.difference(_lastPressedAt!) > maxDuration) {
+          _lastPressedAt = now;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('اضغط مرة أخرى للخروج من التطبيق'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        } else {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.grey.shade50,
+        appBar: AppBar(
+          title: const Text(
+            'لوحة التحكم - Pngez',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: darkNavyColor,
+          elevation: 0,
+          actions: [
+            IconButton(
+              icon: const Icon(
+                Icons.account_balance_wallet,
+                color: Colors.white,
               ),
+              onPressed: isManagerActive
+                  ? _showManagerFinancialsBottomSheet
+                  : null,
+              tooltip: 'تفاصيل الأرباح والمستحقات',
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout, color: Colors.white),
+              onPressed: _showLogoutBottomSheet,
+              tooltip: 'تسجيل الخروج',
             ),
           ],
         ),
+        body: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // معلومات المدير الأساسية
+              Container(
+                padding: const EdgeInsets.all(16),
+                margin: const EdgeInsets.only(bottom: 15),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                  border: Border.all(
+                    color: (isManagerActive && currentDuesPercentage >= 80)
+                        ? Colors.orange.shade700
+                        : (!isManagerActive
+                              ? Colors.red.shade700
+                              : primaryBrandColor.withValues(alpha: 0.3)),
+                    width: 2,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'أهلاً: ${widget.managerName}',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: darkNavyColor,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: primaryBrandColor.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'مدير',
+                            style: TextStyle(
+                              color: primaryBrandColor,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'معرف المدير (ID): ${widget.managerId}',
+                      style: const TextStyle(fontSize: 14, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: primaryBrandColor,
+                          ),
+                          icon: const Icon(Icons.edit, size: 18),
+                          label: const Text('تعديل بياناتي'),
+                          onPressed: () {
+                            _showEditProfileDialog();
+                          },
+                        ),
+                      ],
+                    ),
+                    if (!isManagerActive) ...[
+                      const SizedBox(height: 5),
+                      const Text(
+                        'حسابك موقوف. يرجى التواصل مع الإدارة للسداد.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.red,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // الأزرار الرئيسية في Grid ومنسقة باحترافية
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 200,
+                    childAspectRatio: 1.15,
+                    crossAxisSpacing: 15,
+                    mainAxisSpacing: 15,
+                  ),
+                  itemCount: 4,
+                  itemBuilder: (context, index) {
+                    final buttons = [
+                      {
+                        'title': 'إنشاء أوردر',
+                        'icon': Icons.add_circle_outline_rounded,
+                        'color': primaryBrandColor,
+                        'onTap': isManagerActive
+                            ? () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => CreateClientOrderPage(
+                                      managerId: widget.managerId,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                      },
+                      {
+                        'title': 'إدارة المناديب',
+                        'icon': Icons.people_alt_rounded,
+                        'color': darkNavyColor,
+                        'onTap': isManagerActive
+                            ? () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => ManagerAgentsPage(
+                                      managerId: widget.managerId,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                      },
+                      {
+                        'title': 'الطلبات المعلقة',
+                        'icon': Icons.list_alt_rounded,
+                        'color': darkNavyColor,
+                        'onTap': isManagerActive
+                            ? () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        ManagerPendingOrdersPage(
+                                          managerId: widget.managerId,
+                                        ),
+                                  ),
+                                );
+                              }
+                            : null,
+                      },
+                      {
+                        'title': 'الطلبات والأرباح',
+                        'icon': Icons.receipt_long_rounded,
+                        'color': darkNavyColor,
+                        'onTap': isManagerActive
+                            ? () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        ManagerFinishedOrdersPage(
+                                          managerId: widget.managerId,
+                                        ),
+                                  ),
+                                );
+                              }
+                            : null,
+                      },
+                    ];
+
+                    final item = buttons[index];
+
+                    return _buildFeatureButton(
+                      context,
+                      item['title'] as String,
+                      item['icon'] as IconData,
+                      item['onTap'] as VoidCallback?,
+                      buttonColor: item['color'] as Color,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      // لا يوجد bottomNavigationBar هنا، تم نقل زر الطلبات المعلقة لزر عادي
     );
   }
 
-  // Helper widget for main feature buttons
+  // تصميم زر احترافي ومرتب كـ Card عصري
   Widget _buildFeatureButton(
     BuildContext context,
     String title,
@@ -619,21 +825,68 @@ class _ManagerHomePageState extends State<ManagerHomePage> {
     VoidCallback? onPressed, {
     Color? buttonColor,
   }) {
-    return ElevatedButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon, size: 30, color: Colors.white),
-      label: Text(
-        title,
-        style: const TextStyle(fontSize: 20, color: Colors.white),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor:
-            buttonColor ??
-            const Color.fromARGB(255, 13, 139, 80), // Deep purple
-        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        elevation: 8,
-        minimumSize: const Size(250, 70), // Fixed size for consistency
+    final bool isDisabled = onPressed == null;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: isDisabled ? Colors.grey.shade300 : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDisabled
+                  ? Colors.grey.shade400
+                  : (buttonColor ?? darkNavyColor).withValues(alpha: 0.2),
+              width: 1.5,
+            ),
+            boxShadow: isDisabled
+                ? []
+                : [
+                    BoxShadow(
+                      color: (buttonColor ?? darkNavyColor).withValues(
+                        alpha: 0.08,
+                      ),
+                      blurRadius: 12,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDisabled
+                        ? Colors.grey.shade400
+                        : (buttonColor ?? darkNavyColor).withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 30,
+                    color: isDisabled ? Colors.grey.shade600 : buttonColor,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: isDisabled ? Colors.grey.shade600 : darkNavyColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

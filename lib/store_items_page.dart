@@ -8,6 +8,13 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'cart_page.dart';
 import '../services/cart_provider.dart';
 
+// 🎨 الألوان الموحدة لهوية بنجز بناءً على الشعار الرسمي الجديد
+class BngezTheme {
+  static const Color primaryNavy = Color(0xFF0F172A); // كحلي غامق
+  static const Color accentOrange = Color(0xFFFF6600); // برتقالي حيوي
+  static const Color backgroundLight = Color(0xFFF8FAFC); // خلفية فاتحة ونظيفة
+}
+
 class StoreItemsPage extends StatefulWidget {
   final String storeId;
   final String storeName;
@@ -31,11 +38,9 @@ class StoreItemsPage extends StatefulWidget {
 }
 
 class _StoreItemsPageState extends State<StoreItemsPage> {
-  // Maps kept at parent level (no setState when children update them)
   final Map<String, String?> _selectedSizes = {};
   final Map<String, List<Map<String, dynamic>>> _selectedAddons = {};
   final Map<String, double> _itemTotalPrices = {};
-  final Map<String, bool> _expandedItems = {};
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -46,7 +51,7 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
     super.initState();
     _searchController.addListener(() {
       setState(() {
-        _searchQuery = _searchController.text.toLowerCase();
+        _searchQuery = _searchController.text.toLowerCase().trim();
       });
     });
   }
@@ -58,7 +63,33 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
     super.dispose();
   }
 
-  // kept as before, used by children via callback
+  // 🔍 دالة البحث الذكي للتعامل مع الأخطاء الإملائية البسيطة
+  bool _isTypoMatched(String text, String query) {
+    if (query.isEmpty) return true;
+    if (text.contains(query)) return true;
+
+    final queryWords = query.split(' ').where((w) => w.isNotEmpty);
+    for (var qWord in queryWords) {
+      if (text.contains(qWord)) return true;
+    }
+
+    int allowedErrors = query.length > 5 ? 2 : 1;
+
+    for (var word in text.split(' ')) {
+      if ((word.length - query.length).abs() <= allowedErrors) {
+        int mismatches = 0;
+        int minLen = word.length < query.length ? word.length : query.length;
+        for (int i = 0; i < minLen; i++) {
+          if (word[i] != query[i]) mismatches++;
+        }
+        mismatches += (word.length - query.length).abs();
+        if (mismatches <= allowedErrors) return true;
+      }
+    }
+
+    return false;
+  }
+
   double _calculateItemPrice(
     String itemId,
     double basePrice,
@@ -93,7 +124,6 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
     return adjustedBasePrice + addonsPrice;
   }
 
-  // image zoomer kept
   void _showZoomableImage(String imageUrl, String itemName) {
     if (imageUrl.isEmpty) return;
 
@@ -108,7 +138,7 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                 itemName,
                 style: const TextStyle(color: Colors.white),
               ),
-              backgroundColor: Colors.transparent,
+              backgroundColor: const Color(0xFFFF6600),
               iconTheme: const IconThemeData(color: Colors.white),
             ),
             body: Center(
@@ -121,7 +151,10 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                   imageUrl: imageUrl,
                   fit: BoxFit.contain,
                   placeholder: (_, __) => const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: BngezTheme.accentOrange,
+                    ),
                   ),
                   errorWidget: (_, __, ___) =>
                       const Icon(Icons.broken_image, color: Colors.white),
@@ -134,6 +167,49 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
     );
   }
 
+  void _showItemDetailsDialog(
+    String itemId,
+    Map<String, dynamic> data,
+    List<Map<String, dynamic>> sizes,
+    List<Map<String, dynamic>> addons,
+    String img,
+    double basePrice,
+  ) {
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'ItemDetails',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (context, anim1, anim2) {
+        return const SizedBox.shrink();
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        return ScaleTransition(
+          scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+          child: FadeTransition(
+            opacity: animation,
+            child: ItemDetailsDialog(
+              itemId: itemId,
+              data: data,
+              sizes: sizes,
+              addons: addons,
+              img: img,
+              basePrice: basePrice,
+              profitPercentage: widget.profitPercentage,
+              parentSelectedSizes: _selectedSizes,
+              parentSelectedAddons: _selectedAddons,
+              parentItemTotalPrices: _itemTotalPrices,
+              calculatePriceCallback: _calculateItemPrice,
+              showZoomableImage: _showZoomableImage,
+              storeId: widget.storeId,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -141,47 +217,116 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
         flexibleSpace: Container(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
-              colors: [
-                Color.fromARGB(255, 245, 57, 0), // برتقالي غامق
-                Color.fromARGB(255, 250, 65, 52), // برتقالي فاتح
-                Color.fromARGB(255, 241, 95, 69), // برتقالي غامق
-              ],
+              colors: [BngezTheme.primaryNavy, Color(0xFF1E293B)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
           ),
         ),
-        title: Text(
-          widget.storeName,
-          style: const TextStyle(color: Colors.white),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.storeName,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            // ⭐ كبسولة تقييم المتجر اللحظية
+            StreamBuilder<DocumentSnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('stores')
+                  .doc(widget.storeId)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData || !snapshot.data!.exists) {
+                  return const SizedBox.shrink();
+                }
+
+                final storeData =
+                    snapshot.data!.data() as Map<String, dynamic>? ?? {};
+
+                final double avgRating =
+                    (storeData['averageRating'] as num?)?.toDouble() ?? 0.0;
+                final int ratingsCount =
+                    (storeData['ratingsCount'] as num?)?.toInt() ?? 0;
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(38),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: Colors.amber.withAlpha(100),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.star_rounded,
+                        color: Colors.amber,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        avgRating > 0 ? avgRating.toStringAsFixed(1) : 'جديد',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (ratingsCount > 0) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          '($ratingsCount)',
+                          style: TextStyle(
+                            color: Colors.white.withAlpha(180),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
         ),
         iconTheme: const IconThemeData(color: Colors.white),
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [
-              Color.fromARGB(255, 245, 57, 0), // برتقالي غامق
-              Color.fromARGB(255, 250, 65, 52), // برتقالي فاتح
-              Color.fromARGB(255, 241, 95, 69), // برتقالي غامق
-            ],
+            colors: [BngezTheme.backgroundLight, Colors.white],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
         ),
         child: Column(
           children: [
-            // search
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: TextField(
                 controller: _searchController,
                 decoration: InputDecoration(
                   hintText: 'ابحث عن صنف...',
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(
+                    Icons.search,
+                    color: BngezTheme.primaryNavy,
+                  ),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear),
@@ -198,13 +343,28 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+                    borderSide: BorderSide(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      width: 1,
+                    ),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      width: 1,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: BngezTheme.accentOrange,
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
             ),
-
-            // items list
             Expanded(
               child: StreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
@@ -213,7 +373,11 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                     .snapshots(),
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        color: BngezTheme.accentOrange,
+                      ),
+                    );
                   }
 
                   if (!snap.hasData || snap.data!.docs.isEmpty) {
@@ -248,11 +412,32 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                       )
                       .toList();
 
+                  // 🔍 تصفية العناصر باستخدام البحث الذكي المقاوم للأخطاء الإملائية
+                  // 🔍 تصفية العناصر باستخدام البحث الذكي (الاسم، الوصف، والأحجام)
                   final filteredDocs = docs.where((data) {
                     final itemName =
                         data['name']?.toString().toLowerCase() ?? '';
+                    final itemDesc =
+                        data['description']?.toString().toLowerCase() ?? '';
+
+                    // استخراج أسماء الأحجام وتحويلها لنص واحد أو فحصها
+                    bool sizeMatched = false;
+                    if (data['sizes'] is List) {
+                      for (var sizeMap in (data['sizes'] as List)) {
+                        final sizeName =
+                            sizeMap['name']?.toString().toLowerCase() ?? '';
+                        if (_searchQuery.isNotEmpty &&
+                            _isTypoMatched(sizeName, _searchQuery)) {
+                          sizeMatched = true;
+                          break;
+                        }
+                      }
+                    }
+
                     return _searchQuery.isEmpty ||
-                        itemName.contains(_searchQuery);
+                        _isTypoMatched(itemName, _searchQuery) ||
+                        _isTypoMatched(itemDesc, _searchQuery) ||
+                        sizeMatched;
                   }).toList();
 
                   if (filteredDocs.isEmpty && _searchQuery.isNotEmpty) {
@@ -264,10 +449,17 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                     );
                   }
 
-                  return ListView.builder(
+                  return GridView.builder(
                     controller: _scrollController,
-                    key: const PageStorageKey('store_items_list'),
-                    padding: const EdgeInsets.all(12),
+                    key: const PageStorageKey('store_items_grid'),
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 180,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          childAspectRatio: 0.72,
+                        ),
                     itemCount: filteredDocs.length,
                     itemBuilder: (context, index) {
                       final data = filteredDocs[index];
@@ -277,10 +469,8 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                         return const SizedBox.shrink();
                       }
 
-                      // ensure parent maps have entries
                       _selectedSizes.putIfAbsent(itemId, () => null);
                       _selectedAddons.putIfAbsent(itemId, () => []);
-                      _expandedItems.putIfAbsent(itemId, () => false);
 
                       final sizes = (data['sizes'] is List)
                           ? List<Map<String, dynamic>>.from(data['sizes'])
@@ -294,7 +484,6 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                           : double.tryParse(data['price']?.toString() ?? '') ??
                                 0.0;
 
-                      // set initial totalPrice in parent map (children will update it when selection changes)
                       final initialPrice = _calculateItemPrice(
                         itemId,
                         basePrice,
@@ -303,7 +492,6 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                       );
                       _itemTotalPrices[itemId] = initialPrice;
 
-                      // Return the separated card widget
                       return StoreItemCard(
                         key: ValueKey(itemId),
                         itemId: itemId,
@@ -312,14 +500,16 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                         basePrice: basePrice,
                         sizes: sizes,
                         addons: addons,
-                        profitPercentage: widget.profitPercentage,
-                        // references to parent maps (children update them directly; parent doesn't call setState)
-                        parentSelectedSizes: _selectedSizes,
-                        parentSelectedAddons: _selectedAddons,
-                        parentItemTotalPrices: _itemTotalPrices,
-                        calculatePriceCallback: _calculateItemPrice,
+                        currentTotalPrice: initialPrice,
+                        onTapCard: () => _showItemDetailsDialog(
+                          itemId,
+                          data,
+                          sizes,
+                          addons,
+                          img,
+                          basePrice,
+                        ),
                         showZoomableImage: _showZoomableImage,
-                        storeId: widget.storeId,
                       );
                     },
                   );
@@ -329,8 +519,6 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
           ],
         ),
       ),
-
-      // floating cart button
       floatingActionButton: Builder(
         builder: (context) {
           final cart = Provider.of<CartProvider>(context);
@@ -376,9 +564,12 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
                   icon: const Icon(Icons.shopping_cart, color: Colors.white),
                   label: Text(
                     'السلة (${cart.itemCount}) - ${cart.totalAmount.toStringAsFixed(2)} جنيه',
-                    style: const TextStyle(color: Colors.white),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  backgroundColor: const Color.fromARGB(255, 47, 161, 57),
+                  backgroundColor: BngezTheme.accentOrange,
                 )
               : const SizedBox.shrink();
         },
@@ -388,29 +579,16 @@ class _StoreItemsPageState extends State<StoreItemsPage> {
   }
 }
 
-///
-/// منفصل: كارت المنتج المستقل. كل حالة داخله لا تؤثر على إعادة بناء الصفحة الأم.
-///
-class StoreItemCard extends StatefulWidget {
+class StoreItemCard extends StatelessWidget {
   final String itemId;
   final Map<String, dynamic> data;
   final String img;
   final double basePrice;
   final List<Map<String, dynamic>> sizes;
   final List<Map<String, dynamic>> addons;
-  final double profitPercentage;
-  final Map<String, String?> parentSelectedSizes;
-  final Map<String, List<Map<String, dynamic>>> parentSelectedAddons;
-  final Map<String, double> parentItemTotalPrices;
-  final double Function(
-    String,
-    double,
-    List<Map<String, dynamic>>,
-    List<Map<String, dynamic>>,
-  )
-  calculatePriceCallback;
+  final double currentTotalPrice;
+  final VoidCallback onTapCard;
   final void Function(String, String) showZoomableImage;
-  final String storeId;
 
   const StoreItemCard({
     super.key,
@@ -420,401 +598,154 @@ class StoreItemCard extends StatefulWidget {
     required this.basePrice,
     required this.sizes,
     required this.addons,
-    required this.profitPercentage,
-    required this.parentSelectedSizes,
-    required this.parentSelectedAddons,
-    required this.parentItemTotalPrices,
-    required this.calculatePriceCallback,
+    required this.currentTotalPrice,
+    required this.onTapCard,
     required this.showZoomableImage,
-    required this.storeId,
   });
 
   @override
-  State<StoreItemCard> createState() => _StoreItemCardState();
-}
-
-class _StoreItemCardState extends State<StoreItemCard> {
-  bool _expanded = false;
-  String? _localSelectedSize;
-  late List<Map<String, dynamic>> _localSelectedAddons;
-  late double _currentTotalPrice;
-
-  @override
-  void initState() {
-    super.initState();
-    // initialize local selections from parent maps (if any)
-    _localSelectedSize = widget.parentSelectedSizes[widget.itemId];
-    _localSelectedAddons = List<Map<String, dynamic>>.from(
-      widget.parentSelectedAddons[widget.itemId] ?? [],
-    );
-    _currentTotalPrice = widget.calculatePriceCallback(
-      widget.itemId,
-      widget.basePrice,
-      widget.sizes,
-      widget.addons,
-    );
-    // keep parent map price in sync initially
-    widget.parentItemTotalPrices[widget.itemId] = _currentTotalPrice;
-  }
-
-  void _updatePriceAndParent() {
-    // write local selections into parent maps WITHOUT calling parent setState
-    widget.parentSelectedSizes[widget.itemId] = _localSelectedSize;
-    widget.parentSelectedAddons[widget.itemId] =
-        List<Map<String, dynamic>>.from(_localSelectedAddons);
-
-    // recalc price using parent's calculation function
-    final newPrice = widget.calculatePriceCallback(
-      widget.itemId,
-      widget.basePrice,
-      widget.sizes,
-      widget.addons,
-    );
-
-    _currentTotalPrice = newPrice;
-    widget.parentItemTotalPrices[widget.itemId] = newPrice;
-  }
-
-  void _onSelectSize(String sizeName) {
-    setState(() {
-      _localSelectedSize = sizeName;
-      _updatePriceAndParent();
-    });
-  }
-
-  void _onToggleAddon(String addonName, double addonPrice) {
-    setState(() {
-      final exists = _localSelectedAddons.any((a) => a['name'] == addonName);
-      if (exists) {
-        _localSelectedAddons.removeWhere((a) => a['name'] == addonName);
-      } else {
-        _localSelectedAddons.add({'name': addonName, 'price': addonPrice});
-      }
-      _updatePriceAndParent();
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final cart = Provider.of<CartProvider>(context, listen: false);
-    final itemName = widget.data['name']?.toString() ?? 'منتج بدون اسم';
+    final itemName = data['name']?.toString() ?? 'منتج بدون اسم';
+    final bool hasNoOptions = sizes.isEmpty && addons.isEmpty;
 
-    return Card(
-      key: widget.key,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      elevation: 5,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        transform: Matrix4.identity()..scale(_expanded ? 1.02 : 1.0),
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTapCard,
+      child: Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 6,
+              offset: const Offset(0, 3),
             ),
           ],
+          border: Border.all(color: Colors.grey.shade200, width: 1),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // header
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                setState(() {
-                  _expanded = !_expanded;
-                });
-              },
-              child: ListTile(
-                leading: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => widget.showZoomableImage(widget.img, itemName),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: AnimatedScale(
-                      scale: _expanded ? 1.08 : 1.0,
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeInOut,
-                      child: widget.img.isNotEmpty
-                          ? Image.network(
-                              widget.img,
-                              width: 70,
-                              height: 70,
-                              fit: BoxFit.cover,
-                            )
-                          : Container(
-                              width: 70,
-                              height: 70,
+            Expanded(
+              flex: 5,
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(16),
+                    ),
+                    child: img.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: img,
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            height: double.infinity,
+                            placeholder: (_, __) => Container(
+                              color: Colors.grey.shade100,
+                              child: const Center(
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: BngezTheme.accentOrange,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) => Container(
                               color: Colors.grey.shade200,
                               child: const Icon(
                                 Icons.fastfood,
                                 color: Colors.grey,
                               ),
                             ),
+                          )
+                        : Container(
+                            color: Colors.grey.shade200,
+                            child: const Icon(
+                              Icons.fastfood,
+                              color: Colors.grey,
+                            ),
+                          ),
+                  ),
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: InkWell(
+                      onTap: () => showZoomableImage(img, itemName),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.zoom_in,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                title: Text(
-                  itemName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-                subtitle: Text(
-                  'السعر : ${_currentTotalPrice.toStringAsFixed(2)} جنيه',
-                  style: const TextStyle(
-                    color: Color.fromARGB(255, 235, 14, 7),
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                trailing: AnimatedRotation(
-                  turns: _expanded ? 0.5 : 0.0,
-                  duration: const Duration(milliseconds: 300),
-                  child: const Icon(Icons.keyboard_arrow_down),
-                ),
+                ],
               ),
             ),
-
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 400),
-              switchInCurve: Curves.easeInOut,
-              switchOutCurve: Curves.easeInOut,
-              transitionBuilder: (child, animation) {
-                final offsetAnimation = Tween(
-                  begin: const Offset(0, -0.05),
-                  end: Offset.zero,
-                ).animate(animation);
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: offsetAnimation,
-                    child: child,
-                  ),
-                );
-              },
-              child: _expanded
-                  ? Padding(
-                      key: ValueKey('${widget.itemId}_expanded'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+            Expanded(
+              flex: 4,
+              child: Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      itemName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: BngezTheme.primaryNavy,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if ((widget.data['description']?.toString() ?? '')
-                              .isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8.0),
-                              child: Text(
-                                widget.data['description']!.toString(),
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey,
-                                ),
-                              ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      data['description']?.toString() ?? '',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey.shade600,
+                        height: 1.2,
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${currentTotalPrice.toStringAsFixed(2)} ج',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: BngezTheme.accentOrange,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
                             ),
-                          // sizes
-                          if (widget.sizes.isNotEmpty)
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'اختر الحجم:',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                                const SizedBox(height: 4),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: widget.sizes.map((s) {
-                                    final sizeName =
-                                        s['name']?.toString() ?? '';
-                                    final sizePrice = (s['price'] is num)
-                                        ? (s['price'] as num).toDouble()
-                                        : double.tryParse(
-                                                s['price']?.toString() ?? '',
-                                              ) ??
-                                              0.0;
-                                    final finalPrice =
-                                        (sizePrice *
-                                                (1 + widget.profitPercentage))
-                                            .toStringAsFixed(2);
-                                    final isSelected =
-                                        _localSelectedSize == sizeName;
-
-                                    return AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 250,
-                                      ),
-                                      curve: Curves.easeOut,
-                                      transform: Matrix4.identity()
-                                        ..scale(isSelected ? 1.08 : 1.0),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? const Color.fromARGB(
-                                                255,
-                                                184,
-                                                143,
-                                                153,
-                                              )
-                                            : Colors.grey.shade200,
-                                        borderRadius: BorderRadius.circular(12),
-                                        boxShadow: isSelected
-                                            ? [
-                                                BoxShadow(
-                                                  color: const Color.fromARGB(
-                                                    255,
-                                                    165,
-                                                    119,
-                                                    130,
-                                                  ).withValues(alpha: 0.4),
-
-                                                  blurRadius: 10,
-                                                  offset: const Offset(0, 4),
-                                                ),
-                                              ]
-                                            : [],
-                                      ),
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(12),
-                                        onTap: () => _onSelectSize(sizeName),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 8,
-                                            horizontal: 12,
-                                          ),
-                                          child: Text(
-                                            '$sizeName ($finalPrice ج)',
-                                            style: TextStyle(
-                                              color: isSelected
-                                                  ? Colors.white
-                                                  : Colors.black,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ],
-                            ),
-
-                          // addons
-                          if (widget.addons.isNotEmpty)
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'اختر الإضافات:',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                                ...widget.addons.map((a) {
-                                  final addonName = a['name']?.toString() ?? '';
-                                  final addonPrice = (a['price'] is num)
-                                      ? (a['price'] as num).toDouble()
-                                      : double.tryParse(
-                                              a['price']?.toString() ?? '',
-                                            ) ??
-                                            0.0;
-                                  final isSelected = _localSelectedAddons.any(
-                                    (addon) => addon['name'] == addonName,
-                                  );
-
-                                  return CheckboxListTile(
-                                    controlAffinity:
-                                        ListTileControlAffinity.leading,
-                                    title: Text(
-                                      '$addonName (${(addonPrice * (1 + widget.profitPercentage)).toStringAsFixed(2)}جنيه)',
-                                    ),
-                                    value: isSelected,
-                                    onChanged: (_) =>
-                                        _onToggleAddon(addonName, addonPrice),
-                                  );
-                                }),
-                              ],
-                            ),
-
-                          // add to cart button
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                icon: const Icon(
-                                  Icons.add_shopping_cart,
-                                  color: Colors.white,
-                                ),
-                                label: const Text(
-                                  'أضف إلى السلة',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color.fromARGB(
-                                    255,
-                                    5,
-                                    126,
-                                    35,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
-                                  ),
-                                ),
-                                onPressed: () async {
-                                  if (widget.sizes.isNotEmpty &&
-                                      (_localSelectedSize == null ||
-                                          _localSelectedSize!.isEmpty)) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          '❗ من فضلك اختر الحجم أولاً',
-                                        ),
-                                        backgroundColor: Colors.orange,
-                                      ),
-                                    );
-                                    return;
-                                  }
-
-                                  final selectedAddonsCopy =
-                                      _localSelectedAddons
-                                          .map(
-                                            (addon) =>
-                                                Map<String, dynamic>.from(
-                                                  addon,
-                                                ),
-                                          )
-                                          .toList();
-                                  final selectedSizeCopy = _localSelectedSize;
-
-                                  final cartItem = CartItem(
-                                    id: widget.itemId,
-                                    name:
-                                        widget.data['name']?.toString() ??
-                                        'منتج بدون اسم',
-                                    price: _currentTotalPrice,
-                                    imageUrl: widget.img,
-                                    storeId: widget.storeId,
-                                    size: selectedSizeCopy,
-                                    addons: selectedAddonsCopy,
+                          ),
+                        ),
+                        hasNoOptions
+                            ? InkWell(
+                                onTap: () async {
+                                  final cart = Provider.of<CartProvider>(
+                                    context,
+                                    listen: false,
                                   );
 
                                   if (cart.itemCount > 0 &&
-                                      cart.currentStoreId != widget.storeId) {
+                                      cart.currentStoreId != data['store_id']) {
                                     final confirm = await showDialog<bool>(
                                       context: context,
                                       builder: (ctx) => AlertDialog(
@@ -845,24 +776,490 @@ class _StoreItemCardState extends State<StoreItemCard> {
                                     cart.clearCart();
                                   }
 
+                                  final cartItem = CartItem(
+                                    id: itemId,
+                                    name: itemName,
+                                    price: currentTotalPrice,
+                                    imageUrl: img,
+                                    storeId: data['store_id']?.toString() ?? '',
+                                    size: null,
+                                    addons: [],
+                                  );
+
                                   cart.addItem(cartItem);
+
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text(
                                         '✅ تمت إضافة المنتج إلى السلة',
                                       ),
+                                      backgroundColor: Colors.green,
+                                      duration: Duration(seconds: 1),
                                     ),
                                   );
                                 },
+                                child: Container(
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.add,
+                                    size: 20,
+                                    color: Colors.green,
+                                  ),
+                                ),
+                              )
+                            : Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: BngezTheme.accentOrange.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.keyboard_return,
+                                  size: 16,
+                                  color: BngezTheme.primaryNavy,
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class ItemDetailsDialog extends StatefulWidget {
+  final String itemId;
+  final Map<String, dynamic> data;
+  final List<Map<String, dynamic>> sizes;
+  final List<Map<String, dynamic>> addons;
+  final String img;
+  final double basePrice;
+  final double profitPercentage;
+  final Map<String, String?> parentSelectedSizes;
+  final Map<String, List<Map<String, dynamic>>> parentSelectedAddons;
+  final Map<String, double> parentItemTotalPrices;
+  final double Function(
+    String,
+    double,
+    List<Map<String, dynamic>>,
+    List<Map<String, dynamic>>,
+  )
+  calculatePriceCallback;
+  final void Function(String, String) showZoomableImage;
+  final String storeId;
+
+  const ItemDetailsDialog({
+    super.key,
+    required this.itemId,
+    required this.data,
+    required this.sizes,
+    required this.addons,
+    required this.img,
+    required this.basePrice,
+    required this.profitPercentage,
+    required this.parentSelectedSizes,
+    required this.parentSelectedAddons,
+    required this.parentItemTotalPrices,
+    required this.calculatePriceCallback,
+    required this.showZoomableImage,
+    required this.storeId,
+  });
+
+  @override
+  State<ItemDetailsDialog> createState() => _ItemDetailsDialogState();
+}
+
+class _ItemDetailsDialogState extends State<ItemDetailsDialog> {
+  late String? _localSelectedSize;
+  late List<Map<String, dynamic>> _localSelectedAddons;
+  late double _currentTotalPrice;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _localSelectedSize = widget.parentSelectedSizes[widget.itemId];
+    _localSelectedAddons = List<Map<String, dynamic>>.from(
+      widget.parentSelectedAddons[widget.itemId] ?? [],
+    );
+    _currentTotalPrice = widget.calculatePriceCallback(
+      widget.itemId,
+      widget.basePrice,
+      widget.sizes,
+      widget.addons,
+    );
+  }
+
+  void _updatePriceAndParent() {
+    widget.parentSelectedSizes[widget.itemId] = _localSelectedSize;
+    widget.parentSelectedAddons[widget.itemId] =
+        List<Map<String, dynamic>>.from(_localSelectedAddons);
+
+    final newPrice = widget.calculatePriceCallback(
+      widget.itemId,
+      widget.basePrice,
+      widget.sizes,
+      widget.addons,
+    );
+
+    setState(() {
+      _currentTotalPrice = newPrice;
+      if (_localSelectedSize != null) {
+        _errorMessage = null;
+      }
+    });
+    widget.parentItemTotalPrices[widget.itemId] = newPrice;
+  }
+
+  void _onSelectSize(String sizeName) {
+    setState(() {
+      _localSelectedSize = sizeName;
+      _updatePriceAndParent();
+    });
+  }
+
+  void _onToggleAddon(String addonName, double addonPrice) {
+    setState(() {
+      final exists = _localSelectedAddons.any((a) => a['name'] == addonName);
+      if (exists) {
+        _localSelectedAddons.removeWhere((a) => a['name'] == addonName);
+      } else {
+        _localSelectedAddons.add({'name': addonName, 'price': addonPrice});
+      }
+      _updatePriceAndParent();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = Provider.of<CartProvider>(context, listen: false);
+    final itemName = widget.data['name']?.toString() ?? 'منتج بدون اسم';
+    final description = widget.data['description']?.toString() ?? '';
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          width: MediaQuery.of(context).size.width * 0.9,
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.85,
+          ),
+          child: Column(
+            children: [
+              Stack(
+                children: [
+                  InkWell(
+                    onTap: () => widget.showZoomableImage(widget.img, itemName),
+                    child: Container(
+                      height: 180,
+                      width: double.infinity,
+                      color: Colors.grey.shade100,
+                      child: widget.img.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: widget.img,
+                              fit: BoxFit.cover,
+                            )
+                          : const Icon(
+                              Icons.fastfood,
+                              size: 60,
+                              color: Colors.grey,
+                            ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: CircleAvatar(
+                      backgroundColor: Colors.black54,
+                      child: IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        itemName,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: BngezTheme.primaryNavy,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'السعر الإجمالي: ${_currentTotalPrice.toStringAsFixed(2)} جنيه',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: BngezTheme.accentOrange,
+                        ),
+                      ),
+                      if (description.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          description,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.grey.shade700,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                      if (widget.sizes.isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        const Row(
+                          children: [
+                            Text(
+                              'اختر ما يناسبك من القائمة:',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: BngezTheme.primaryNavy,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: widget.sizes.map((s) {
+                            final sizeName = s['name']?.toString() ?? '';
+                            final sizePrice = (s['price'] is num)
+                                ? (s['price'] as num).toDouble()
+                                : double.tryParse(
+                                        s['price']?.toString() ?? '',
+                                      ) ??
+                                      0.0;
+                            final finalPrice =
+                                (sizePrice * (1 + widget.profitPercentage))
+                                    .toStringAsFixed(2);
+                            final isSelected = _localSelectedSize == sizeName;
+
+                            return ChoiceChip(
+                              label: Text('$sizeName ($finalPrice ج)'),
+                              selected: isSelected,
+                              selectedColor: BngezTheme.accentOrange,
+                              backgroundColor: const Color(0xFFEEEEEE),
+                              labelStyle: TextStyle(
+                                color: isSelected
+                                    ? Colors.white
+                                    : BngezTheme.primaryNavy,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              onSelected: (_) => _onSelectSize(sizeName),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                      if (widget.addons.isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        const Text(
+                          'الإضافات الاختيارية:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: BngezTheme.primaryNavy,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ...widget.addons.map((a) {
+                          final addonName = a['name']?.toString() ?? '';
+                          final addonPrice = (a['price'] is num)
+                              ? (a['price'] as num).toDouble()
+                              : double.tryParse(a['price']?.toString() ?? '') ??
+                                    0.0;
+                          final isSelected = _localSelectedAddons.any(
+                            (addon) => addon['name'] == addonName,
+                          );
+
+                          return CheckboxListTile(
+                            activeColor: BngezTheme.accentOrange,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              '$addonName (${(addonPrice * (1 + widget.profitPercentage)).toStringAsFixed(2)} جنيه)',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: BngezTheme.primaryNavy,
+                              ),
+                            ),
+                            value: isSelected,
+                            onChanged: (_) =>
+                                _onToggleAddon(addonName, addonPrice),
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 4,
+                      offset: const Offset(0, -2),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_errorMessage != null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.error_outline,
+                              color: Colors.red,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: const TextStyle(
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(
+                          Icons.add_shopping_cart,
+                          color: Colors.white,
+                        ),
+                        label: Text(
+                          'أضف للسلة - ${_currentTotalPrice.toStringAsFixed(2)} ج',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: BngezTheme.accentOrange,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed: () async {
+                          if (widget.sizes.isNotEmpty &&
+                              (_localSelectedSize == null ||
+                                  _localSelectedSize!.isEmpty)) {
+                            setState(() {
+                              _errorMessage =
+                                  'من فضلك اختر ما يناسبك من القائمة أولاً لإتمام الإضافة!';
+                            });
+                            return;
+                          }
+
+                          final selectedAddonsCopy = _localSelectedAddons
+                              .map((addon) => Map<String, dynamic>.from(addon))
+                              .toList();
+                          final selectedSizeCopy = _localSelectedSize;
+
+                          final cartItem = CartItem(
+                            id: widget.itemId,
+                            name: itemName,
+                            price: _currentTotalPrice,
+                            imageUrl: widget.img,
+                            storeId: widget.storeId,
+                            size: selectedSizeCopy,
+                            addons: selectedAddonsCopy,
+                          );
+
+                          if (cart.itemCount > 0 &&
+                              cart.currentStoreId != widget.storeId) {
+                            final confirm = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text("تغيير المتجر"),
+                                content: const Text(
+                                  "السلة تحتوي على منتجات من متجر آخر.\nهل تريد مسح السلة وإضافة هذا المنتج؟",
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(ctx).pop(false),
+                                    child: const Text("إلغاء"),
+                                  ),
+                                  ElevatedButton(
+                                    onPressed: () =>
+                                        Navigator.of(ctx).pop(true),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.red,
+                                    ),
+                                    child: const Text("نعم، امسح السلة"),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirm != true) return;
+                            cart.clearCart();
+                          }
+
+                          cart.addItem(cartItem);
+                          Navigator.of(context).pop();
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('✅ تمت إضافة المنتج إلى السلة'),
+                              backgroundColor: Colors.green,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

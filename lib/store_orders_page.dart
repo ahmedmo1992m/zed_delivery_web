@@ -4,7 +4,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
+
+// 🎨 الألوان الموحدة لهوية بنجز بناءً على الشعار الرسمي الجديد
+class BngezTheme {
+  static const Color primaryNavy = Color(0xFF0F172A); // كحلي غامق
+  static const Color accentOrange = Color(0xFFFF6600); // برتقالي حيوي
+  static const Color backgroundLight = Color(0xFFF8FAFC); // خلفية فاتحة ونظيفة
+}
 
 class StoreOrdersPage extends StatefulWidget {
   final String storeId;
@@ -18,11 +24,11 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
   final AudioPlayer _audioPlayer = AudioPlayer();
   int _previousOrdersCount = 0;
 
-  // دالة لمعرفة لون الحالة (كما هي)
+  // دالة لمعرفة لون الحالة
   Color _statusColor(String status) {
     switch (status) {
       case 'pending':
-        return Colors.orange.shade600;
+        return BngezTheme.accentOrange;
       case 'accepted':
         return Colors.blue.shade600;
       case 'ready':
@@ -34,7 +40,7 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
     }
   }
 
-  // دالة لمعرفة أيقونة الحالة (كما هي)
+  // دالة لمعرفة أيقونة الحالة
   IconData _statusIcon(String status) {
     switch (status) {
       case 'pending':
@@ -50,13 +56,12 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
     }
   }
 
-  // تشغيل صوت التنبيه (كما هي)
+  // تشغيل صوت التنبيه
   Future<void> _playOrderSound() async {
     await _audioPlayer.play(AssetSource('sounds/new_order_sound.mp3'));
   }
 
   // تحديث حالة الطلب
-  // لاحظ: تم تعديل الـstatus هنا. لو كان 'pending' هيتنقل لـ'accepted' بشكل آلي
   void _updateOrderStatus(
     String orderId,
     String status,
@@ -104,7 +109,7 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
     }
   }
 
-  // دالة جديدة لإظهار مربع حوار التأكيد
+  // دالة لإظهار مربع حوار التأكيد
   void _confirmCancellation(String orderId) {
     showDialog(
       context: context,
@@ -115,33 +120,32 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
           ),
           title: const Text(
             'تأكيد إلغاء الطلب',
-            style: TextStyle(color: Colors.red),
+            style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
           ),
           content: const Text(
             'هل أنت متأكد من رغبتك في إلغاء هذا الطلب؟ لا يمكن التراجع عن هذا الإجراء.',
             textAlign: TextAlign.right,
           ),
           actions: <Widget>[
-            // ❌ زر التراجع (Cancel)
             TextButton(
               child: const Text(
                 'تراجع',
-                style: TextStyle(color: Colors.blueGrey),
+                style: TextStyle(color: BngezTheme.primaryNavy),
               ),
               onPressed: () {
-                Navigator.of(context).pop(); // إغلاق مربع الحوار
+                Navigator.of(context).pop();
               },
             ),
-            // ✅ زر التأكيد
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               onPressed: () {
-                // 1. إغلاق مربع الحوار أولاً
                 Navigator.of(context).pop();
-                // 2. تحديث حالة الطلب لـ 'canceled'
                 _updateOrderStatus(orderId, 'canceled', context);
               },
               child: const Text('نعم، إلغاء الطلب'),
@@ -150,22 +154,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
         );
       },
     );
-  }
-
-  // إجراء مكالمة هاتفية (كما هي)
-  Future<void> _makePhoneCall(String phoneNumber) async {
-    final Uri launchUri = Uri(scheme: 'tel', path: phoneNumber);
-    if (await canLaunchUrl(launchUri)) {
-      await launchUrl(launchUri);
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('لا يمكن الاتصال بهذا الرقم.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
   }
 
   @override
@@ -178,16 +166,32 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [BngezTheme.primaryNavy, Color(0xFF1E293B)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+        ),
         title: const Text(
           'طلبات المتجر',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
-        backgroundColor: Colors.green[800],
+        backgroundColor: Colors.transparent,
+        elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Container(
-        decoration: BoxDecoration(color: Colors.green.shade50),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [BngezTheme.backgroundLight, Colors.white],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+        ),
         child: StreamBuilder<QuerySnapshot>(
           stream: FirebaseFirestore.instance
               .collection('stores')
@@ -210,12 +214,15 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
               );
             }
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(
+                child: CircularProgressIndicator(
+                  color: BngezTheme.accentOrange,
+                ),
+              );
             }
 
             final orders = snapshot.data?.docs ?? [];
 
-            // تشغيل صوت التنبيه للطلبات الجديدة (كما هي)
             if (orders.isNotEmpty && orders.length > _previousOrdersCount) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 _playOrderSound();
@@ -228,11 +235,19 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.inbox, size: 80, color: Colors.grey.shade400),
+                    Icon(
+                      Icons.inbox,
+                      size: 80,
+                      color: BngezTheme.primaryNavy.withAlpha(100),
+                    ),
                     const SizedBox(height: 10),
                     const Text(
                       'لا توجد طلبات حالياً.',
-                      style: TextStyle(color: Colors.black54, fontSize: 18),
+                      style: TextStyle(
+                        color: BngezTheme.primaryNavy,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
@@ -250,7 +265,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                   return const SizedBox.shrink();
                 }
 
-                // استخراج البيانات مع تأمين ضد الـnull
                 final items =
                     (orderData['items'] as List?)
                         ?.cast<Map<String, dynamic>>() ??
@@ -260,16 +274,13 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                     (orderData['timestamp'] as Timestamp?)?.toDate() ??
                     DateTime.now();
                 final status = orderData['status'] as String? ?? 'pending';
-                final customerName =
-                    orderData['customerName'] as String? ?? 'غير معروف';
-                final customerPhone =
-                    orderData['customerPhone'] as String? ?? 'غير معروف';
                 final orderNumber =
                     orderData['orderNumber']?.toString() ?? orderDoc.id;
                 final orderId = orderDoc.id;
+                final customerNotes = orderData['customerNotes'] as String?;
 
                 return Card(
-                  elevation: 5,
+                  elevation: 4,
                   margin: const EdgeInsets.symmetric(
                     vertical: 8,
                     horizontal: 5,
@@ -277,10 +288,8 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15),
                     side: BorderSide(
-                      color: _statusColor(
-                        status,
-                      ).withAlpha((0.5 * 255).toInt()),
-                      width: 2,
+                      color: _statusColor(status).withAlpha(120),
+                      width: 1.5,
                     ),
                   ),
                   child: Padding(
@@ -292,7 +301,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            // 1. رقم الطلب والحالة
                             Flexible(
                               child: Row(
                                 children: [
@@ -307,7 +315,7 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                     style: const TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.w800,
-                                      color: Colors.black,
+                                      color: BngezTheme.primaryNavy,
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -332,84 +340,64 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                 ],
                               ),
                             ),
-                            // 2. الإجمالي
                             Text(
                               '${(orderData['totalStorePayout'] as num?)?.toStringAsFixed(2) ?? '0.00'} ج.م',
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w900,
-                                color: Colors.green[900],
+                                color: BngezTheme.accentOrange,
                               ),
                             ),
                           ],
                         ),
                         const Divider(height: 20, thickness: 1),
 
-                        // --- معلومات العميل (كما هي) ---
-                        // --- معلومات العميل + ملاحظات ---
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(
-                            Icons.person,
-                            color: Colors.blueGrey,
-                          ),
-                          title: Text(
-                            'العميل: $customerName',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Column(
+                        // --- ملاحظات الطلب (في حال وجودها) ---
+                        if (customerNotes != null &&
+                            customerNotes.trim().isNotEmpty) ...[
+                          Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('رقم الهاتف: $customerPhone'),
-                              if ((orderData['customerNotes'] as String?) !=
-                                      null &&
-                                  (orderData['customerNotes'] as String)
-                                      .trim()
-                                      .isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 5.0),
-                                  child: Text(
-                                    'ملاحظات: ${orderData['customerNotes']}',
-                                    style: const TextStyle(
-                                      color: Colors.deepPurple,
-                                      fontStyle: FontStyle.italic,
-                                    ),
+                              const Icon(
+                                Icons.note,
+                                size: 18,
+                                color: BngezTheme.accentOrange,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'ملاحظات: $customerNotes',
+                                  style: const TextStyle(
+                                    color: BngezTheme.accentOrange,
+                                    fontStyle: FontStyle.italic,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                              ),
                             ],
                           ),
-                          trailing: IconButton(
-                            onPressed: () => _makePhoneCall(customerPhone),
-                            icon: const Icon(Icons.phone, color: Colors.red),
-                            tooltip: 'اتصل بالعميل',
-                          ),
-                        ),
+                          const Divider(height: 15),
+                        ],
 
-                        const Divider(height: 10),
-
-                        // --- تفاصيل المنتجات ---
+                        // --- تفاصيل الأصناف ---
                         const Text(
                           'تفاصيل الأصناف:',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: Colors.black,
+                            color: BngezTheme.primaryNavy,
                           ),
                         ),
                         const SizedBox(height: 10),
                         Column(
                           children: items.map<Widget>((item) {
-                            // التعامل الآمن مع بيانات الصنف
                             final name =
                                 item['name'] as String? ?? 'منتج غير معروف';
                             final quantity =
                                 (item['quantity'] as num?)?.toInt() ?? 1;
-                            // final price = (item['priceOriginal'] as num?)?.toDouble() ?? 0.0; // تم إخفاء السعر
-
                             final imageUrl =
                                 item['imageUrl'] as String? ??
                                 'https://via.placeholder.com/150';
-                            // جلب الحجم والإضافات
                             final size = item['size'] as String?;
                             final addons =
                                 (item['addons'] as List?)
@@ -455,34 +443,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                                       color: Colors.grey,
                                                     ),
                                                   ),
-                                          loadingBuilder:
-                                              (
-                                                BuildContext context,
-                                                Widget child,
-                                                ImageChunkEvent?
-                                                loadingProgress,
-                                              ) {
-                                                if (loadingProgress == null) {
-                                                  return child;
-                                                }
-                                                return SizedBox(
-                                                  width: 50,
-                                                  height: 50,
-                                                  child: Center(
-                                                    child: CircularProgressIndicator(
-                                                      value:
-                                                          loadingProgress
-                                                                  .expectedTotalBytes !=
-                                                              null
-                                                          ? loadingProgress
-                                                                    .cumulativeBytesLoaded /
-                                                                loadingProgress
-                                                                    .expectedTotalBytes!
-                                                          : null,
-                                                    ),
-                                                  ),
-                                                );
-                                              },
                                         ),
                                       ),
                                       const SizedBox(width: 10),
@@ -495,28 +455,12 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                               name,
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.bold,
-                                                color: Colors.black,
+                                                color: BngezTheme.primaryNavy,
                                               ),
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                             const SizedBox(height: 4),
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                top: 4.0,
-                                              ),
-                                              child: Text(
-                                                'الوصف: ${orderData['description'] ?? ''}',
-                                                style: const TextStyle(
-                                                  color: Colors.teal,
-                                                  fontStyle: FontStyle.italic,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                            ),
-
-                                            const SizedBox(height: 4),
-
                                             Text(
                                               'الكمية: $quantity',
                                               style: const TextStyle(
@@ -529,8 +473,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                       ),
                                     ],
                                   ),
-
-                                  // --- عرض الحجم والإضافات الجديدة (كما هي) ---
                                   if (hasSizeOrAddons)
                                     Padding(
                                       padding: const EdgeInsets.only(
@@ -541,7 +483,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          // عرض الحجم
                                           if (size != null && size.isNotEmpty)
                                             Text(
                                               'الحجم: ${size.trim()}',
@@ -551,7 +492,6 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                                 fontWeight: FontWeight.w600,
                                               ),
                                             ),
-                                          // عرض الإضافات
                                           if (addons.isNotEmpty)
                                             Padding(
                                               padding: const EdgeInsets.only(
@@ -560,7 +500,8 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                                               child: Text(
                                                 'الإضافات: ${addons.map((addon) => addon['name']).join(', ')}',
                                                 style: TextStyle(
-                                                  color: Colors.purple.shade700,
+                                                  color:
+                                                      BngezTheme.accentOrange,
                                                   fontSize: 13,
                                                   fontStyle: FontStyle.italic,
                                                 ),
@@ -590,41 +531,31 @@ class _StoreOrdersPageState extends State<StoreOrdersPage> {
                         ),
                         const SizedBox(height: 10),
 
-                        // أزرار التحكم
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            // 📦 زر تم التجهيز
-                            // ✅ دلوقتي الزر ده هيظهر لو pending أو accepted
-                            if (status != 'ready' && status != 'canceled')
-                              // 📦 زر جاهز للتسليم (لما تكون الحالة ready)
-                              if (status == 'ready')
-                                Expanded(
-                                  child: ElevatedButton.icon(
-                                    onPressed: null, // Disabled
-                                    icon: const Icon(Icons.done_all),
-                                    label: const Text('جاهز للتسليم'),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.grey,
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
+                            if (status == 'ready')
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: null,
+                                  icon: const Icon(Icons.done_all),
+                                  label: const Text('جاهز للتسليم'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.grey,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20),
                                     ),
                                   ),
                                 ),
-
-                            // مسافة بين الأزرار
+                              ),
                             if (status != 'canceled' && status != 'ready')
                               const SizedBox(width: 10),
-
-                            // ❌ زر إلغاء الطلب
                             if (status != 'canceled' && status != 'ready')
                               Expanded(
                                 child: ElevatedButton.icon(
-                                  onPressed: () => _confirmCancellation(
-                                    orderId,
-                                  ), // 👈 تم التعديل هنا
+                                  onPressed: () =>
+                                      _confirmCancellation(orderId),
                                   icon: const Icon(Icons.cancel),
                                   label: const Text('إلغاء الطلب'),
                                   style: ElevatedButton.styleFrom(

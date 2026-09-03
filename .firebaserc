@@ -1,5 +1,15 @@
 {
   "projects": {
     "default": "sapeq-bd456"
-  }
+  },
+  "targets": {
+    "sapeq-bd456": {
+      "hosting": {
+        "pengez-site": [
+          "pengez"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

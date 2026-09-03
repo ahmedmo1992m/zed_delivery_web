@@ -209,7 +209,6 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
       });
 
       // 2. تحديث الأوردر في كوليكشن المحل
-      // جلب store_id من كوليكشن 'orders' الرئيسي
       DocumentSnapshot mainOrderSnapshot = await FirebaseFirestore.instance
           .collection('orders')
           .doc(orderId)
@@ -219,7 +218,6 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
         Map<String, dynamic> orderData =
             mainOrderSnapshot.data() as Map<String, dynamic>;
 
-        // 💡 مهم: استخدم 'store_id' بالأندرسكور زي ما هو في الفايربيس عندك
         String? storeId = orderData['store_id'];
 
         if (storeId != null && storeId.isNotEmpty) {
@@ -241,7 +239,28 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
         );
       }
 
-      // 3. تحديث بيانات المندوب
+      // ⭐️ 3. إضافة النقاط للعميل بناءً على الأوردر
+      DocumentSnapshot orderSnapshot = await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(orderId)
+          .get();
+
+      if (orderSnapshot.exists) {
+        Map<String, dynamic> orderData =
+            orderSnapshot.data() as Map<String, dynamic>;
+        String? customerId = orderData['customer_id'];
+        int earnedPoints = (orderData['earnedPoints'] ?? 0) as int;
+
+        if (customerId != null && earnedPoints > 0) {
+          await FirebaseFirestore.instance
+              .collection('clients')
+              .doc(customerId)
+              .update({'points': FieldValue.increment(earnedPoints)});
+          _logger.i('Added $earnedPoints points to client: $customerId');
+        }
+      }
+
+      // 4. تحديث بيانات المندوب
       DocumentSnapshot agentDoc = await FirebaseFirestore.instance
           .collection('agents')
           .doc(widget.agentPhone)
@@ -290,10 +309,8 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
       } else {
         _logger.w('Agent document not found for phone: ${widget.agentPhone}');
       }
-      // ⭐️ الخطوة الجديدة: فحص ما إذا كان المندوب لا يملك أوردرات نشطة
-      // ----------------------------------------------------------------------
 
-      // هنفحص الأول في كوليكشن 'orders'
+      // 5. فحص ما إذا كان المندوب لا يملك أوردرات نشطة
       final QuerySnapshot storeOrdersCheck = await FirebaseFirestore.instance
           .collection('orders')
           .where('status', isEqualTo: 'accepted')
@@ -301,7 +318,6 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
           .limit(1)
           .get();
 
-      // وهنفحص كمان في كوليكشن 'client_orders'
       final QuerySnapshot clientOrdersCheck = await FirebaseFirestore.instance
           .collection('client_orders')
           .where('status', isEqualTo: 'accepted')
@@ -309,7 +325,6 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
           .limit(1)
           .get();
 
-      // لو مفيش أي أوردرات في الكوليكشنين (طول الليست 0) يبقى المندوب خلص
       final bool noRemainingOrders =
           storeOrdersCheck.docs.isEmpty && clientOrdersCheck.docs.isEmpty;
 
@@ -317,17 +332,12 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
         await FirebaseFirestore.instance
             .collection('agents')
             .doc(widget.agentPhone)
-            .update({
-              'hasActiveOrder': false, // 💡 تغيير حالة النشاط
-              'isAvailable':
-                  true, // ممكن تغير الحالة لـ "متاح" بس معندوش أوردر، أو تسيبها زي ما كانت
-            });
+            .update({'hasActiveOrder': false, 'isAvailable': true});
         _logger.i(
           'Agent ${widget.agentPhone} status set to hasActiveOrder: false.',
         );
       }
 
-      // ----------------------------------------------------------------------
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -911,7 +921,7 @@ class _InDeliveryOrdersPageState extends State<InDeliveryOrdersPage> {
 
               final bool isStoreOrder = data.containsKey('storeName');
               final String orderType = isStoreOrder
-                  ? 'اوردر زد'
+                  ? 'اوردر بنجز'
                   : 'اوردر توصيل';
 
               // 👈 تعديل طريقة استخراج pickupAddress لاستخدام 'storeAddress' في Client Orders

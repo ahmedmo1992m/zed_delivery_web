@@ -2,18 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
-import 'order_page.dart';
-import 'pages/marketplace_page.dart';
-import 'pages/client_auth_screen.dart';
 import 'services/cart_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'; // 💡 تم الإضافة
-
+import 'bngez_splash_screen.dart';
 // **********************************************
 // 💡 الإضافات الجديدة لـ Local Notifications
 // **********************************************
@@ -26,7 +22,7 @@ final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
 const AndroidNotificationChannel channel = AndroidNotificationChannel(
   'high_importance_channel', // id: مهم إنك تستخدمه في الـ Backend لما تبعت الإشعار
   'إشعارات الطلبات الهامة', // title
-  description: 'القناة الخاصة بالإشعارات المهمة للطلبات الجديدة في تطبيق زد.',
+  description: 'القناة الخاصة بالإشعارات المهمة للطلبات الجديدة في تطبيق بنجز.',
   importance: Importance.max,
 );
 
@@ -86,8 +82,6 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  Widget _initialPage = const SplashScreen();
-
   String? storeId;
   final AudioPlayer _audioPlayer = AudioPlayer();
   int _previousOrdersCount = 0;
@@ -166,10 +160,7 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _checkLoginStatus() async {
-    await Future.delayed(const Duration(seconds: 1));
-
-    Widget nextPage = const ClientAuthScreen(); // افتراضي جديد
-
+    // الدالة دي دلوقتي بقيت مسؤولة فقط عن ربط إشعارات وتوكن المحلات في الخلفية أول ما الأبلكيشن يقوم
     try {
       final prefs = await SharedPreferences.getInstance();
       final userType = prefs.getString('userType');
@@ -177,42 +168,13 @@ class _MyAppState extends State<MyApp> {
       if (userType == 'store') {
         final storedStoreId = prefs.getString('storeId') ?? '';
 
-        // ✅ التعديل هنا: هنضيف شرط عشان نتأكد إن الـ ID مش فاضي قبل ما نعمل أي حاجة
         if (storedStoreId.isNotEmpty) {
-          final storeName = prefs.getString('storeName') ?? 'المحل';
-          final address = prefs.getString('address') ?? '';
-          final phone = prefs.getString('phone') ?? '';
-          final storeRegion = prefs.getString('storeRegion') ?? '';
-          final logoUrl =
-              prefs.getString('logoUrl') ??
-              'https://ik.imagekit.io/daprl5lfp/stores_logos/default_logo.png';
-          final lat = prefs.getDouble('lat') ?? 0.0;
-          final lng = prefs.getDouble('lng') ?? 0.0;
-          final averageRating = prefs.getDouble('averageRating') ?? 0.0;
-          final createdAt = prefs.getString('createdAt') ?? '';
-          final isOpen = prefs.getBool('isOpen') ?? false;
-          final totalRating = prefs.getInt('totalRating') ?? 0;
-
-          nextPage = OrderPage(
-            storeId: storedStoreId,
-            storeName: storeName,
-            address: address,
-            phone: phone,
-            storeRegion: storeRegion,
-            lat: lat,
-            lng: lng,
-            averageRating: averageRating,
-            createdAt: createdAt,
-            isOpen: isOpen,
-            logoUrl: logoUrl,
-            totalRating: totalRating.toDouble(),
-            isGuest: false,
-          );
-
+          // تشغيل مستمع الأوردرات للمحل عشان الصوت يشتغل
           _setupStoreOrdersListener(storedStoreId);
+
+          // تحديث توكن الإشعارات للمحل في قاعدة البيانات
           FirebaseMessaging.instance.getToken().then((token) {
             if (token != null) {
-              // 💡 ظهور التوكن هنا في الـ Terminal تأكيد على أن google-services.json مربوط بنجاح
               debugPrint('FCM Token for Store $storedStoreId: $token');
               FirebaseFirestore.instance
                   .collection('stores')
@@ -221,7 +183,6 @@ class _MyAppState extends State<MyApp> {
             }
           });
 
-          // لمتابعة أي تحديث للـ token
           FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
             FirebaseFirestore.instance
                 .collection('stores')
@@ -229,33 +190,23 @@ class _MyAppState extends State<MyApp> {
                 .update({'fcmToken': newToken});
           });
         }
-      } else if (userType == 'client') {
-        final user = FirebaseAuth.instance.currentUser;
-        nextPage = (user != null)
-            ? const MarketplacePage()
-            : const ClientAuthScreen();
       }
     } catch (e, st) {
-      debugPrint('Error in _checkLoginStatus: $e\n$st');
+      debugPrint('Error in Background Notification Setup: $e\n$st');
     }
-
-    if (!mounted) return;
-    setState(() {
-      _initialPage = nextPage;
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'زد',
+      title: 'بنجز',
       theme: ThemeData(
         primarySwatch: Colors.blue,
         visualDensity: VisualDensity.adaptivePlatformDensity,
         fontFamily: 'Cairo',
       ),
-      home: _initialPage,
+      home: const BngezSplashScreen(),
     );
   }
 }

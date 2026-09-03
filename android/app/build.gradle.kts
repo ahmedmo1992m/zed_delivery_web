@@ -37,7 +37,7 @@ android {
     }
 
     namespace = "com.sapeqbd456new.app"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "27.0.12077973"
 
     compileOptions {
@@ -53,10 +53,10 @@ android {
 
     defaultConfig {
         applicationId = "com.sapeqbd456new.app"
-        minSdk = 23
-        targetSdk = 35
-        versionCode = 9
-        versionName = "1.8"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 39
+        versionName = "30.0"
     }
 }
 dependencies {

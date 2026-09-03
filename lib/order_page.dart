@@ -1,8 +1,8 @@
 // ignore_for_file: use_build_context_synchronously
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:zed/pages/client_auth_screen.dart';
-
+import 'customer_chat_page.dart'; // أو المسار الكامل للملف لو كان جوه فولدر معين
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:async'; // تم إضافة الاستيراد ده للـ Timer
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -182,28 +182,26 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
   @override
   void didUpdateWidget(covariant OrderCountdownWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // لو أي بيانات للأوردر اتغيرت، بنعيد تشغيل العداد
     if (widget.createdAt != oldWidget.createdAt ||
         widget.acceptedAt != oldWidget.acceptedAt ||
         widget.status != oldWidget.status) {
-      _timer?.cancel(); // بنوقف العداد القديم
-      _startTimer(); // بنشغل عداد جديد
+      _timer?.cancel();
+      _startTimer();
     }
   }
 
   void _startTimer() {
-    // بنشغل العداد بس لو الأوردر لسه في حالة 'pending' أو 'accepted'
     if (widget.status == 'pending' || widget.status == 'accepted') {
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
         if (!mounted) {
-          timer.cancel(); // بنلغي العداد لو الـ widget مش موجودة في الشجرة
+          timer.cancel();
           return;
         }
-        _updateCountdown(); // بنحدث الوقت كل ثانية
+        _updateCountdown();
       });
-      _updateCountdown(); // بنحدث الوقت أول ما العداد يبدأ عشان يظهر على طول
+      _updateCountdown();
     } else {
-      _updateDisplayForFinalStatus(); // لو حالة الأوردر نهائية (زي تم التسليم)، بنعرض الرسالة المناسبة
+      _updateDisplayForFinalStatus();
     }
   }
 
@@ -214,14 +212,13 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
 
     if (widget.status == 'pending') {
       startTime = widget.createdAt;
-      totalDuration = const Duration(minutes: 5); // 5 دقائق للقبول
+      totalDuration = const Duration(minutes: 5);
       _displayText = 'لللقبول: ';
     } else if (widget.status == 'accepted' && widget.acceptedAt != null) {
       startTime = widget.acceptedAt!;
-      totalDuration = const Duration(minutes: 25); // 25 دقيقة للتسليم
+      totalDuration = const Duration(minutes: 25);
       _displayText = 'للتسليم: ';
     } else {
-      // حالة مش متوقعة، بنوقف العداد
       _timer?.cancel();
       _displayText = 'انتهى';
       _progress = 0.0;
@@ -232,14 +229,13 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
     final endTime = startTime.add(totalDuration);
     if (now.isBefore(endTime)) {
       _remainingTime = endTime.difference(now);
-      // بنحسب التقدم عشان الدايرة تقل تدريجيًا
       _progress = _remainingTime.inSeconds / totalDuration.inSeconds;
       setState(() {
         _displayText +=
             '${_remainingTime.inMinutes.remainder(60).toString().padLeft(2, '0')}:${_remainingTime.inSeconds.remainder(60).toString().padLeft(2, '0')}';
       });
     } else {
-      _timer?.cancel(); // بنوقف العداد لو الوقت خلص
+      _timer?.cancel();
       _displayText = 'انتهى';
       _progress = 0.0;
       setState(() {});
@@ -254,7 +250,6 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
       _displayText = 'انتهى';
       _progress = 0.0;
     } else {
-      // أي حالة تانية مش بتعد
       _displayText = 'انتهى';
       _progress = 0.0;
     }
@@ -263,8 +258,7 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
 
   @override
   void dispose() {
-    _timer
-        ?.cancel(); // مهم جدًا نلغي العداد لما الـ widget تختفي عشان ما يحصلش مشاكل
+    _timer?.cancel();
     super.dispose();
   }
 
@@ -275,8 +269,8 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
     Widget leadingIcon;
 
     if (widget.status == 'pending') {
-      countdownColor = Colors.orange;
-      progressColor = Colors.orange;
+      countdownColor = const Color(0xFFE65100);
+      progressColor = const Color(0xFFE65100);
       leadingIcon = SizedBox(
         width: 20,
         height: 20,
@@ -290,8 +284,8 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
         ),
       );
     } else if (widget.status == 'accepted') {
-      countdownColor = Colors.blueAccent;
-      progressColor = Colors.blueAccent;
+      countdownColor = const Color(0xFF101C38);
+      progressColor = const Color(0xFF101C38);
       leadingIcon = SizedBox(
         width: 20,
         height: 20,
@@ -310,18 +304,16 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
         Icons.check_circle,
         color: Colors.green,
         size: 20,
-      ); // أيقونة ✅
+      );
     } else {
-      // 'rejected', 'cancelled' أو أي حالة أخرى غير نشطة
       countdownColor = Colors.grey;
       leadingIcon = const Icon(
         Icons.info_outline,
         color: Colors.grey,
         size: 20,
-      ); // أيقونة معلومات
+      );
     }
 
-    // هنا بنعرض العداد أو الحالة النهائية
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -343,35 +335,33 @@ class _OrderCountdownWidgetState extends State<OrderCountdownWidget> {
 class OrderPage extends StatefulWidget {
   final String storeName;
   final String address;
-  final String phone; // <-- هنستخدمه كـ storeId
+  final String phone;
   final String storeRegion;
   final bool isGuest;
-  final String storeId; // <-- أضف هذا
-  final String? storeLogo; // ← هذا للوجو
-  final double lat; // أضف السطر ده
-  final double lng; // أضف السطر ده
-  final double averageRating; // 🔔 أضف السطر ده
-  final String createdAt; // 🔔 أضف السطر ده
-  final bool isOpen; // 🔔 أضف السطر ده
-  final String logoUrl; // 🔔 أضف السطر ده
+  final String storeId;
+  final String? storeLogo;
+  final double lat;
+  final double lng;
+  final double averageRating;
+  final String createdAt;
+  final bool isOpen;
+  final String logoUrl;
   final double totalRating;
   const OrderPage({
     super.key,
-    required this.storeId, // <--- مهم
-
+    required this.storeId,
     required this.storeName,
     required this.address,
     required this.phone,
     required this.storeRegion,
-    this.storeLogo, // ← تضيف هنا
-    required this.lat, // أضف السطر ده
-    required this.lng, // أضف السطر ده
-    required this.averageRating, // 🔔 أضف السطر ده
-    required this.createdAt, // 🔔 أضف السطر ده
-    required this.isOpen, // 🔔 أضف السطر ده
-    required this.logoUrl, // 🔔 أضف السطر ده
-    required this.totalRating, // 🔔 أضف السطر ده
-
+    this.storeLogo,
+    required this.lat,
+    required this.lng,
+    required this.averageRating,
+    required this.createdAt,
+    required this.isOpen,
+    required this.logoUrl,
+    required this.totalRating,
     this.isGuest = false,
   });
 
@@ -380,20 +370,51 @@ class OrderPage extends StatefulWidget {
 }
 
 class OrderPageState extends State<OrderPage> {
-  File? _storeLogoFile; // ملف الصورة بعد اختيارها
+  File? _storeLogoFile;
   final ImagePicker picker = ImagePicker();
   final _audioPlayer = AudioPlayer();
   int _previousOrdersCount = 0;
   bool isChatActive = false;
-  bool _isStoreOpen = false; // هنا عرفنا المتغير
+  bool _isStoreOpen = false;
 
   @override
   void initState() {
     super.initState();
-    _isStoreOpen = widget.isOpen; // نهيئه من قيمة المحل الحالية
+    _isStoreOpen = widget.isOpen;
+    _setupOrdersStream();
+    _updateStoreFcmToken();
+  }
 
-    // ... الكود اللي كان موجود في initState
-    _setupOrdersStream(); // ضيف السطر ده
+  Future<void> _updateStoreFcmToken() async {
+    try {
+      String? token = await FirebaseMessaging.instance.getToken();
+      if (token != null) {
+        await FirebaseFirestore.instance
+            .collection('stores')
+            .doc(widget.storeId)
+            .update({'fcmToken': token});
+      }
+    } catch (e) {
+      debugPrint('Error updating FCM Token: $e');
+    }
+  }
+
+  // 💡 دالة مسح التوكين من الفايرستور والجهاز عند تسجيل الخروج
+  Future<void> _clearStoreFcmToken() async {
+    try {
+      // 1. مسح التوكين من وثيقة المتجر في الفايرستور
+      await FirebaseFirestore.instance
+          .collection('stores')
+          .doc(widget.storeId)
+          .update({'fcmToken': FieldValue.delete()});
+
+      // 2. مسح التوكين الخاص بـ FCM من جهاز الموبايل
+      await FirebaseMessaging.instance.deleteToken();
+
+      debugPrint('تم مسح FCM Token للمتجر بنجاح عند تسجيل الخروج');
+    } catch (e) {
+      debugPrint('Error clearing FCM Token: $e');
+    }
   }
 
   @override
@@ -418,22 +439,6 @@ class OrderPageState extends State<OrderPage> {
         });
   }
 
-  Future<bool> _checkInternetConnection() async {
-    // هتعمل Check على حالة الاتصال
-    final connectivityResult = await (Connectivity().checkConnectivity());
-
-    // لو أي نتيجة في القائمة مش (none) يبقى فيه اتصال
-    if (connectivityResult.contains(ConnectivityResult.mobile) ||
-        connectivityResult.contains(ConnectivityResult.wifi) ||
-        connectivityResult.contains(ConnectivityResult.ethernet) ||
-        connectivityResult.contains(ConnectivityResult.vpn) ||
-        connectivityResult.contains(ConnectivityResult.bluetooth)) {
-      return true;
-    } else {
-      return false; // لا يوجد اتصال
-    }
-  }
-
   Future<void> _playOrderSound() async {
     await _audioPlayer.play(AssetSource('sounds/new_order_sound.mp3'));
   }
@@ -443,7 +448,21 @@ class OrderPageState extends State<OrderPage> {
       'https://upload.imagekit.io/api/v1/files/upload';
   static const String imagekitFolder = '/stores_logos';
   static const String imagekitPrivateKey =
-      'private_XVb2nRDWt1k6eOf1UB306WjwIoY='; // **ده للتجربة فقط**
+      'private_XVb2nRDWt1k6eOf1UB306WjwIoY=';
+
+  Future<void> _pickAndUploadLogo() async {
+    try {
+      final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+      if (pickedFile != null) {
+        setState(() {
+          _storeLogoFile = File(pickedFile.path);
+        });
+        await uploadLogoToImageKit();
+      }
+    } catch (e) {
+      debugPrint('Error picking image: $e');
+    }
+  }
 
   Future<void> uploadLogoToImageKit() async {
     if (_storeLogoFile == null) return;
@@ -476,13 +495,13 @@ class OrderPageState extends State<OrderPage> {
           setState(() {});
           await FirebaseFirestore.instance
               .collection('stores')
-              .doc(widget.storeId) // استخدام storeId الصحيح
+              .doc(widget.storeId)
               .update({'logoUrl': imageUrl});
 
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('تم رفع لوجو المحل.')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('تم تحديث ورفع لوجو المحل بنجاح.')),
+            );
           }
         } else {
           throw Exception('رفع فشل: لم يرجع رابط الصورة.');
@@ -499,7 +518,7 @@ class OrderPageState extends State<OrderPage> {
           ),
         );
       }
-    } finally {}
+    }
   }
 
   bool isSending = false;
@@ -507,12 +526,10 @@ class OrderPageState extends State<OrderPage> {
   List<TextEditingController> destinationControllers = [];
   List<TextEditingController> priceControllers = [];
 
-  // 💡 متغيرات لتخزين الموقع الحالي للمحل
   double? _currentLatitude;
   double? _currentLongitude;
 
-  // ====== NEW: Helpers للربح/المدالية/المعرف ======
-  String get _storeDocId => widget.storeId; // 👈 استبدله بالسطر ده
+  String get _storeDocId => widget.storeId;
 
   String _medalForCount(int count) {
     if (count >= 100) return "🥇";
@@ -520,14 +537,15 @@ class OrderPageState extends State<OrderPage> {
     if (count >= 1) return "🥉";
     return "⏳";
   }
-  // ===============================================
-
-  // --- وظائف عامة ---
 
   Future<void> _logout() async {
     try {
+      // 💡 مسح توكين الإشعارات قبل الخروج لمنع استقبال الإشعارات
+      await _clearStoreFcmToken();
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
+
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (context) => const ClientAuthScreen()),
@@ -541,8 +559,6 @@ class OrderPageState extends State<OrderPage> {
       ).showSnackBar(SnackBar(content: Text('حدث خطأ أثناء تسجيل الخروج: $e')));
     }
   }
-
-  // --- وظائف حقول الإدخال والتحقق ---
 
   void generateFields() {
     int count = int.tryParse(ordersCountController.text.trim()) ?? 0;
@@ -573,8 +589,6 @@ class OrderPageState extends State<OrderPage> {
     }
   }
 
-  // --- وظائف الطلبات (المعاينة، الإرسال، الحساب) ---
-
   Future<void> previewOrder() async {
     List<Map<String, String>> orders = [];
     for (int i = 0; i < destinationControllers.length; i++) {
@@ -589,7 +603,7 @@ class OrderPageState extends State<OrderPage> {
       builder: (_) => AlertDialog(
         title: const Text(
           'معاينة الطلب',
-          style: TextStyle(color: Colors.lightBlue),
+          style: TextStyle(color: Color(0xFF101C38)),
         ),
         content: SingleChildScrollView(
           child: Column(
@@ -623,7 +637,7 @@ class OrderPageState extends State<OrderPage> {
             onPressed: () => Navigator.pop(context),
             child: const Text(
               'حسناً',
-              style: TextStyle(color: Colors.lightBlue),
+              style: TextStyle(color: Color(0xFF101C38)),
             ),
           ),
         ],
@@ -632,10 +646,7 @@ class OrderPageState extends State<OrderPage> {
   }
 
   Future<void> sendOrder() async {
-    // 1. التحقق من وجود اتصال بالإنترنت
-    // التحقق من وجود اتصال بالإنترنت
     var connectivityResult = await Connectivity().checkConnectivity();
-    // هنا بنستعمل .contains() عشان نشوف لو القائمة فيها ConnectivityResult.none
     if (connectivityResult.contains(ConnectivityResult.none)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -645,7 +656,6 @@ class OrderPageState extends State<OrderPage> {
       return;
     }
 
-    // 2. التحقق من وجود وجهات
     if (destinationControllers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('الرجاء إدخال وجهة واحدة على الأقل.')),
@@ -653,11 +663,10 @@ class OrderPageState extends State<OrderPage> {
       return;
     }
 
-    // 3. نجهز تفاصيل المحل بالظبط زي ما هي عندك في Firebase
     Map<String, dynamic> storeDetails = {
       'address': widget.address,
       'averageRating': widget.averageRating,
-      'createdAt': widget.createdAt, // ممكن تحتاج تحوله لـ String
+      'createdAt': widget.createdAt,
       'isOpen': widget.isOpen,
       'location': {'lat': widget.lat, 'lng': widget.lng},
       'logoUrl': widget.logoUrl,
@@ -667,7 +676,6 @@ class OrderPageState extends State<OrderPage> {
       'totalRating': widget.totalRating,
     };
 
-    // 4. نلف على كل وجهة منفصلة ونبعتها كأوردر لوحده
     try {
       for (int i = 0; i < destinationControllers.length; i++) {
         String destination = destinationControllers[i].text.trim();
@@ -677,7 +685,7 @@ class OrderPageState extends State<OrderPage> {
           Map<String, dynamic> orderData = {
             'destination': destination,
             'deliveryPrice': double.parse(price),
-            'storeDetails': storeDetails, // نضيف كل تفاصيل المحل بالكامل
+            'storeDetails': storeDetails,
             'status': 'pending',
             'timestamp': FieldValue.serverTimestamp(),
           };
@@ -712,7 +720,7 @@ class OrderPageState extends State<OrderPage> {
       builder: (_) => AlertDialog(
         title: const Text(
           'إجمالي سعر التوصيل',
-          style: TextStyle(color: Colors.lightBlue),
+          style: TextStyle(color: Color(0xFF101C38)),
         ),
         content: Text(
           'الإجمالي: ${total.toStringAsFixed(2)} جنيه',
@@ -723,15 +731,13 @@ class OrderPageState extends State<OrderPage> {
             onPressed: () => Navigator.pop(context),
             child: const Text(
               'حسناً',
-              style: TextStyle(color: Colors.lightBlue),
+              style: TextStyle(color: Color(0xFF101C38)),
             ),
           ),
         ],
       ),
     );
   }
-
-  // --- وظائف إدارة الطلبات زد (عرض فقط) ---
 
   Future<void> _fetchPreviousOrders() async {
     if (!mounted) return;
@@ -744,7 +750,7 @@ class OrderPageState extends State<OrderPage> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircularProgressIndicator(),
+            CircularProgressIndicator(color: Color(0xFF101C38)),
             SizedBox(height: 16),
             Text('جاري تحميل الطلبات السابقة...'),
           ],
@@ -757,13 +763,13 @@ class OrderPageState extends State<OrderPage> {
           .collection('stores')
           .doc(widget.storeId)
           .collection('orders')
-          .where('status', whereIn: ['completed']) // ✅ الأوردرات المنتهية فقط
+          .where('status', whereIn: ['completed'])
           .orderBy('timestamp', descending: true)
           .limit(20)
           .get();
 
       if (!mounted) return;
-      Navigator.pop(context); // إغلاق نافذة التحميل
+      Navigator.pop(context);
 
       List<Widget> orderWidgets = [];
 
@@ -793,7 +799,6 @@ class OrderPageState extends State<OrderPage> {
           final items =
               (data['items'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
-          // كارت عرض الطلب
           orderWidgets.add(
             Card(
               elevation: 4,
@@ -897,7 +902,6 @@ class OrderPageState extends State<OrderPage> {
   }
 
   @override
-  @override
   Widget build(BuildContext context) {
     final storeDocStream = FirebaseFirestore.instance
         .collection('stores')
@@ -905,22 +909,36 @@ class OrderPageState extends State<OrderPage> {
         .snapshots();
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F6F9),
       appBar: AppBar(
-        title: Text(
-          widget.isGuest
-              ? 'الله أكبر ولله الحمد'
-              : 'سبحان الله وبحمده سبحان الله العظيم',
-          style: const TextStyle(color: Colors.lightBlue),
+        title: StreamBuilder<DocumentSnapshot>(
+          stream: storeDocStream,
+          builder: (context, snapshot) {
+            String currentStoreName = widget.storeName;
+            if (snapshot.hasData && snapshot.data!.exists) {
+              final data = snapshot.data!.data() as Map<String, dynamic>;
+              currentStoreName = data['storeName'] ?? widget.storeName;
+            }
+            return Text(
+              currentStoreName,
+              style: const TextStyle(
+                color: Color(0xFF101C38),
+                fontWeight: FontWeight.bold,
+                fontSize: 20,
+              ),
+            );
+          },
         ),
         backgroundColor: Colors.white,
+        elevation: 1,
+        iconTheme: const IconThemeData(color: Color(0xFF101C38)),
         actions: [
-          // السويتش مع نص
           Row(
             children: [
               Text(
                 _isStoreOpen ? 'المحل مفتوح' : 'المحل مغلق',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: FontWeight.bold,
                   color: _isStoreOpen ? Colors.green : Colors.red,
                 ),
@@ -940,8 +958,7 @@ class OrderPageState extends State<OrderPage> {
                         .update({'isOpen': _isStoreOpen});
                   } catch (e) {
                     setState(() {
-                      _isStoreOpen =
-                          !_isStoreOpen; // لو حصل خطأ نرجع الحالة القديمة
+                      _isStoreOpen = !_isStoreOpen;
                     });
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -953,12 +970,14 @@ class OrderPageState extends State<OrderPage> {
               ),
             ],
           ),
-
-          // أيقونة الحساب
           Builder(
             builder: (BuildContext builderContext) {
               return IconButton(
-                icon: const Icon(Icons.account_circle, color: Colors.blue),
+                icon: const Icon(
+                  Icons.account_circle,
+                  color: Color(0xFFE65100),
+                  size: 28,
+                ),
                 onPressed: () {
                   Scaffold.of(builderContext).openEndDrawer();
                 },
@@ -968,7 +987,6 @@ class OrderPageState extends State<OrderPage> {
         ],
       ),
 
-      // ====== Drawer بقراءة لايف من stores/{phone} ======
       endDrawer: Drawer(
         width: MediaQuery.of(context).size.width * 0.75,
         shape: const RoundedRectangleBorder(
@@ -980,7 +998,7 @@ class OrderPageState extends State<OrderPage> {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
           child: Container(
-            height: MediaQuery.of(context).size.height, // تعديل مهم للويب
+            height: MediaQuery.of(context).size.height,
             color: Colors.white.withAlpha(230),
             child: StreamBuilder<DocumentSnapshot>(
               stream: storeDocStream,
@@ -991,7 +1009,7 @@ class OrderPageState extends State<OrderPage> {
                 String storeAddress = widget.address;
                 String phone = widget.phone;
                 Map<String, dynamic>? location;
-                bool isLoading = false; // حالة التحميل
+                bool isLoading = false;
 
                 if (snap.hasData && snap.data!.exists) {
                   final m = snap.data!.data() as Map<String, dynamic>;
@@ -1045,11 +1063,8 @@ class OrderPageState extends State<OrderPage> {
                           horizontal: 16,
                         ),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.lightBlue.shade400,
-                              Colors.blueAccent.shade700,
-                            ],
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF101C38), Color(0xFFE65100)],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
@@ -1073,7 +1088,7 @@ class OrderPageState extends State<OrderPage> {
                                       ? const Icon(
                                           Icons.store,
                                           size: 40,
-                                          color: Colors.blueAccent,
+                                          color: Color(0xFF101C38),
                                         )
                                       : null,
                                 ),
@@ -1086,24 +1101,13 @@ class OrderPageState extends State<OrderPage> {
                                     child: IconButton(
                                       padding: EdgeInsets.zero,
                                       icon: const Icon(Icons.edit, size: 18),
-                                      color: Colors.blueAccent,
-                                      onPressed: () {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'وظيفة تعديل اللوجو غير متاحة الآن',
-                                            ),
-                                          ),
-                                        );
-                                      },
+                                      color: const Color(0xFFE65100),
+                                      onPressed: _pickAndUploadLogo,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
-
                             const SizedBox(height: 12),
                             Text(
                               medal,
@@ -1113,7 +1117,6 @@ class OrderPageState extends State<OrderPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-
                             _EditableField(
                               initialValue: storeName,
                               label: 'اسم المحل',
@@ -1121,7 +1124,6 @@ class OrderPageState extends State<OrderPage> {
                               isLoading: isLoading,
                             ),
                             const SizedBox(height: 4),
-
                             _EditableField(
                               initialValue: storeAddress,
                               label: 'العنوان',
@@ -1131,7 +1133,6 @@ class OrderPageState extends State<OrderPage> {
                               fontWeight: FontWeight.normal,
                             ),
                             const SizedBox(height: 4),
-
                             _EditableField(
                               initialValue: phone,
                               label: 'رقم الهاتف',
@@ -1145,12 +1146,10 @@ class OrderPageState extends State<OrderPage> {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      const SizedBox(height: 15),
-
                       ListTile(
                         leading: const Icon(
                           Icons.location_on,
-                          color: Colors.blueGrey,
+                          color: Color(0xFF101C38),
                         ),
                         title: Text(
                           'العنوان: $storeAddress',
@@ -1158,7 +1157,10 @@ class OrderPageState extends State<OrderPage> {
                         ),
                       ),
                       ListTile(
-                        leading: const Icon(Icons.map, color: Colors.blueGrey),
+                        leading: const Icon(
+                          Icons.map,
+                          color: Color(0xFF101C38),
+                        ),
                         title: Text(
                           'المنطقة: ${widget.storeRegion}',
                           style: const TextStyle(fontSize: 16),
@@ -1167,7 +1169,7 @@ class OrderPageState extends State<OrderPage> {
                       ListTile(
                         leading: const Icon(
                           Icons.phone,
-                          color: Colors.blueGrey,
+                          color: Color(0xFF101C38),
                         ),
                         title: Text(
                           'رقم الهاتف: $phone',
@@ -1178,41 +1180,36 @@ class OrderPageState extends State<OrderPage> {
                         ListTile(
                           leading: const Icon(
                             Icons.my_location,
-                            color: Colors.blueGrey,
+                            color: Color(0xFF101C38),
                           ),
                           title: Text(() {
                             final lat = (location?['lat'] as num?)?.toDouble();
                             final lng = (location?['lng'] as num?)?.toDouble();
-
                             return 'الموقع: ${lat?.toStringAsFixed(4) ?? ''}, ${lng?.toStringAsFixed(4) ?? ''}';
                           }(), style: const TextStyle(fontSize: 16)),
                         ),
                       ],
-
                       const Divider(color: Colors.blueGrey, height: 30),
-
                       ListTile(
                         leading: const Icon(
                           Icons.support_agent,
-                          color: Colors.orange,
+                          color: Color(0xFFE65100),
                           size: 26,
                         ),
                         title: const Text(
                           'الدعم والمساعدة',
                           style: TextStyle(
                             fontSize: 18,
-                            color: Colors.orange,
+                            color: Color(0xFFE65100),
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         onTap: () async {
                           Navigator.pop(context);
-
-                          const phone = '0201556798005';
+                          const phoneNum = '0201556798005';
                           final Uri whatsappUri = Uri.parse(
-                            'https://wa.me/$phone',
+                            'https://wa.me/$phoneNum',
                           );
-
                           if (await canLaunchUrl(whatsappUri)) {
                             await launchUrl(
                               whatsappUri,
@@ -1230,14 +1227,16 @@ class OrderPageState extends State<OrderPage> {
                           }
                         },
                       ),
-
                       ListTile(
-                        leading: const Icon(Icons.history, color: Colors.blue),
+                        leading: const Icon(
+                          Icons.history,
+                          color: Color(0xFF101C38),
+                        ),
                         title: const Text(
                           'الطلبات السابقة',
                           style: TextStyle(
                             fontSize: 18,
-                            color: Colors.blue,
+                            color: Color(0xFF101C38),
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -1296,262 +1295,434 @@ class OrderPageState extends State<OrderPage> {
         ),
       ),
 
-      // ====== /NEW Drawer ======
-      body: Column(
-        children: [
-          // === الجزء العلوي: زرار الطلبات المطلوبة مع العداد ===
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 8.0,
-            ),
-            child: Card(
-              color: Colors.blue.shade700,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              elevation: 6,
-              child: InkWell(
-                onTap: () {
-                  // الكود الأصلي لفتح صفحة الطلبات
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          StoreOrdersPage(storeId: widget.storeId),
-                    ),
-                  );
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Icon(
-                        Icons.shopping_bag,
+      // === تحسين جسم الشاشة وتنسيق الأزرار باحترافية ===
+      body: SafeArea(
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12.0),
+            child: Column(
+              children: [
+                // === هيدر المحل واللوجو ===
+                StreamBuilder<DocumentSnapshot>(
+                  stream: storeDocStream,
+                  builder: (context, snapshot) {
+                    String? activeLogoUrl;
+                    String currentStoreName = widget.storeName;
+
+                    if (snapshot.hasData && snapshot.data!.exists) {
+                      final data =
+                          snapshot.data!.data() as Map<String, dynamic>;
+                      activeLogoUrl = data['logoUrl'] as String?;
+                      currentStoreName = data['storeName'] ?? widget.storeName;
+                    }
+
+                    final double screenWidth = MediaQuery.of(
+                      context,
+                    ).size.width;
+                    final double logoRadius = screenWidth < 400
+                        ? screenWidth * 0.18
+                        : screenWidth * 0.15;
+
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 16.0),
+                      decoration: BoxDecoration(
                         color: Colors.white,
-                        size: 30,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.04),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      const Text(
-                        'الطلبات المطلوبة',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      // الكود بتاع الـ StreamBuilder عشان يجيب عدد الطلبات
-                      StreamBuilder<QuerySnapshot>(
-                        stream: FirebaseFirestore.instance
-                            .collection('stores')
-                            .doc(widget.storeId)
-                            .collection('orders')
-                            .where('status', isEqualTo: 'pending')
-                            .snapshots(),
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return const SizedBox();
-                          }
-                          if (snapshot.hasError) {
-                            return const Icon(Icons.error, color: Colors.red);
-                          }
-                          final docs = snapshot.data?.docs ?? [];
-                          int ordersCount = docs.length;
-                          return badges.Badge(
-                            showBadge: ordersCount > 0,
-                            badgeContent: Text(
-                              ordersCount.toString(),
-                              style: const TextStyle(color: Colors.white),
+                      child: Column(
+                        children: [
+                          GestureDetector(
+                            onTap: _pickAndUploadLogo,
+                            child: Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: const Color(0xFFE65100),
+                                      width: 2.5,
+                                    ),
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: logoRadius,
+                                    backgroundColor: Colors.grey.shade100,
+                                    backgroundImage:
+                                        activeLogoUrl != null &&
+                                            activeLogoUrl.isNotEmpty
+                                        ? NetworkImage(activeLogoUrl)
+                                        : null,
+                                    child:
+                                        (activeLogoUrl == null ||
+                                            activeLogoUrl.isEmpty)
+                                        ? Icon(
+                                            Icons.storefront,
+                                            size: logoRadius * 1.0,
+                                            color: const Color(0xFF101C38),
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                                const CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: Color(0xFFE65100),
+                                  child: Icon(
+                                    Icons.camera_alt,
+                                    size: 14,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
                             ),
-                            child: const SizedBox(width: 0),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            currentStoreName,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              color: Color(0xFF101C38),
+                              fontWeight: FontWeight.bold,
+                              fontFamily: 'Cairo',
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 18),
+
+                // === كارت "الطلبات المطلوبة" الرئيسي بتصميم Gradient ظريف ===
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF101C38), Color(0xFF1E3A5F)],
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF101C38).withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) =>
+                                  StoreOrdersPage(storeId: widget.storeId),
+                            ),
                           );
                         },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20.0,
+                            vertical: 18.0,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Icon(
+                                      Icons.shopping_bag_rounded,
+                                      color: Colors.white,
+                                      size: 26,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  const Text(
+                                    'الطلبات الجديدة',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      fontFamily: 'Cairo',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              StreamBuilder<QuerySnapshot>(
+                                stream: FirebaseFirestore.instance
+                                    .collection('stores')
+                                    .doc(widget.storeId)
+                                    .collection('orders')
+                                    .where('status', isEqualTo: 'pending')
+                                    .snapshots(),
+                                builder: (context, snapshot) {
+                                  if (snapshot.connectionState ==
+                                      ConnectionState.waiting) {
+                                    return const SizedBox();
+                                  }
+                                  if (snapshot.hasError) {
+                                    return const Icon(
+                                      Icons.error,
+                                      color: Colors.red,
+                                    );
+                                  }
+                                  final docs = snapshot.data?.docs ?? [];
+                                  int ordersCount = docs.length;
+                                  return badges.Badge(
+                                    showBadge: ordersCount > 0,
+                                    badgeStyle: const badges.BadgeStyle(
+                                      badgeColor: Color(0xFFE65100),
+                                      padding: EdgeInsets.all(8),
+                                    ),
+                                    badgeContent: Text(
+                                      ordersCount.toString(),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    child: const SizedBox(width: 8),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // === زر إضافة صنف وزر إضافة عروض متناسقان ===
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Row(
+                    children: [
+                      // زر إضافة صنف
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        AddItemsPage(storeId: widget.storeId),
+                                  ),
+                                );
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 18.0,
+                                  horizontal: 12.0,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: Colors.green.shade50,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.add_shopping_cart_rounded,
+                                        color: Colors.green,
+                                        size: 28,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'إضافة صنف',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                        color: Color(0xFF101C38),
+                                        fontFamily: 'Cairo',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      // زر إضافة عروض
+                      Expanded(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => AddOfferPage(
+                                      storeId: widget.storeId,
+                                      storeName: widget.storeName,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 18.0,
+                                  horizontal: 12.0,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: Colors.orange.shade50,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.local_offer_rounded,
+                                        color: Color(0xFFE65100),
+                                        size: 28,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'إضافة عروض',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                        color: Color(0xFF101C38),
+                                        fontFamily: 'Cairo',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ),
-          ),
 
-          // === الجزء الأوسط: أزرار إضافة العروض والأصناف ===
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 8.0,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                // زرار إضافة صنف
-                Expanded(
-                  child: Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                // === زيادة المسافة الهامشية قبل زر المندوب ليزاح للأسفل بوضوح ===
+                const SizedBox(height: 45),
+
+                // === زر "عاوز مندوب توصيل" بتصميم ممتاز وعصري ===
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFE65100), Color(0xFFFF7043)],
+                        begin: Alignment.centerRight,
+                        end: Alignment.centerLeft,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(
+                            0xFFE65100,
+                          ).withValues(alpha: 0.35),
+                          blurRadius: 12,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
                     ),
-                    elevation: 4,
-                    child: InkWell(
-                      onTap: () {
-                        // الكود الأصلي لفتح صفحة إضافة الأصناف
+                    child: ElevatedButton.icon(
+                      onPressed: () {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) =>
-                                AddItemsPage(storeId: widget.storeId),
+                            builder: (context) => const ChatPage(),
                           ),
                         );
                       },
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.add,
-                              color: Colors.green,
-                              size: 36,
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'إضافة صنف',
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
+                      icon: const Icon(
+                        Icons.delivery_dining_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                      label: const Text(
+                        'عاوز مندوب توصيل',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        padding: const EdgeInsets.symmetric(vertical: 16.0),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
                         ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
-                // زرار إضافة عروض
-                Expanded(
-                  child: Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 4,
-                    child: InkWell(
-                      onTap: () {
-                        // الكود الأصلي لفتح صفحة إضافة العروض
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => AddOfferPage(
-                              storeId: widget.storeId,
-                              storeName: widget.storeName,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Column(
-                          children: [
-                            const Icon(
-                              Icons.local_offer,
-                              color: Colors.purple,
-                              size: 36,
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'إضافة عروض',
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+
+                const SizedBox(height: 30),
               ],
             ),
           ),
-
-          // === أسفل الشاشة: زرار "عاوز مندوب توصيل" ===
-          Container(
-            padding: const EdgeInsets.all(16.0),
-            width: double.infinity,
-            child: ElevatedButton(
-              // ✅ ده كود الـ onPressed بعد التغيير
-              onPressed: () async {
-                showDialog(
-                  context: context,
-                  builder: (context) {
-                    return AlertDialog(
-                      title: const Text('اختار طريقة التواصل'),
-                      content: const Text('هل تود الاتصال أم فتح واتساب؟'),
-                      actions: [
-                        TextButton.icon(
-                          icon: const Icon(Icons.call, color: Colors.green),
-                          label: const Text('اتصال'),
-                          onPressed: () async {
-                            const String phone = 'tel:+201556798005';
-                            final Uri url = Uri.parse(phone);
-                            Navigator.pop(context);
-                            if (await canLaunchUrl(url)) {
-                              await launchUrl(url);
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('تعذر فتح تطبيق الاتصال.'),
-                                  backgroundColor: Colors.red,
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                        TextButton.icon(
-                          icon: const FaIcon(
-                            FontAwesomeIcons.whatsapp,
-                            color: Colors.green,
-                          ),
-                          label: const Text('واتساب'),
-                          onPressed: () async {
-                            const String phoneNumber = '201556798005';
-                            const String message =
-                                'مرحباً، عاوز مندوب توصيل للمحل! برجاء التواصل لتحديد التفاصيل.';
-                            final encodedMessage = Uri.encodeComponent(message);
-                            final Uri url = Uri.parse(
-                              'whatsapp://send?phone=$phoneNumber&text=$encodedMessage',
-                            );
-
-                            Navigator.pop(context);
-                            if (await canLaunchUrl(url)) {
-                              await launchUrl(url);
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'برجاء تثبيت تطبيق واتساب أولاً.',
-                                  ),
-                                  backgroundColor: Colors.red,
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
-
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.lightBlue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16.0),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'عاوز مندوب توصيل',
-                style: TextStyle(fontSize: 20),
-              ),
-            ),
-          ),
-        ],
-      ), // الفاصلة هنا
+        ),
+      ),
     );
   }
 }

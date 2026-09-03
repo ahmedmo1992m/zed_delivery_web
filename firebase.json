@@ -19,9 +19,8 @@
       }
     }
   },
-  
   "functions": {
-    "source": "functions", 
+    "source": "functions",
     "ignore": [
       "node_modules",
       ".git",
@@ -32,5 +31,22 @@
     "predeploy": [
       "npm --prefix \"$RESOURCE_DIR\" run lint"
     ]
-  }
+  },
+  "hosting": [
+    {
+      "target": "pengez-site",
+      "public": "build/web",
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    }
+  ]
 }

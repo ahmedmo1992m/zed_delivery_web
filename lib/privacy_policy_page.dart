@@ -7,8 +7,8 @@ class PrivacyPolicyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('سياسات وخصوصية زد'),
-        backgroundColor: Colors.deepOrange,
+        title: const Text('سياسات وخصوصية '),
+        backgroundColor: Color(0xFF40E0D0), // اللون الفيروزي (Turquoise)
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -18,11 +18,11 @@ class PrivacyPolicyPage extends StatelessWidget {
             // مقدمة
             const Center(
               child: Text(
-                'مرحبًا بك في تطبيق زد 🚀',
+                'مرحبًا بك في تطبيق بنجز 🚀',
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: Colors.deepOrange,
+                  color: Color(0xFF40E0D0), // اللون الفيروزي (Turquoise)
                 ),
               ),
             ),
@@ -47,9 +47,9 @@ class PrivacyPolicyPage extends StatelessWidget {
             const SizedBox(height: 8),
             const Text(
               'نقوم بجمع المعلومات الأساسية مثل:\n'
-              '- الاسم: أحمد محمد\n'
-              '- رقم الهاتف: 01556798005 \n'
-              '- العنوان: المنصورة\n'
+              '- الاسم:  \n'
+              '- رقم الهاتف:  \n'
+              '- العنوان: \n'
               'ونستخدم موقعك الجغرافي (GPS) لتسهيل عملية التوصيل بدقة.',
               style: TextStyle(fontSize: 16),
             ),
@@ -105,7 +105,7 @@ class PrivacyPolicyPage extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              '- جميع المدفوعات تتم بطريقة آمنة عبر التطبيق.\n'
+              '- جميع المدفوعات تتم كاش  ليد عامل التوصيل.\n'
               '- نحتفظ بسجلات الدفع لفترة مناسبة لضمان حقوق الجميع.',
               style: TextStyle(fontSize: 16),
             ),
@@ -143,7 +143,7 @@ class PrivacyPolicyPage extends StatelessWidget {
             const SizedBox(height: 8),
             const Text(
               'متاح لتلقي الطلبات من 8:00 صباحًا حتى 4:00 فجراً يوميًا.\n'
-              'خارج هذه المواعيد، يمكن ترك الطلب وسيتم التعامل معه عند بدء الدوام.',
+              ' يمكن تعديل هذه المواعيد بحسب قرارات الادارة .',
               style: TextStyle(fontSize: 16),
             ),
             const SizedBox(height: 20),

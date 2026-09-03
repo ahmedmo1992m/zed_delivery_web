@@ -1,16 +1,24 @@
 // mandoob_login_page.dart
 // ignore_for_file: use_build_context_synchronously
 
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'mandoob_home_page.dart';
 import 'super_admin_dashboard_page.dart';
 import 'manager_home_page.dart';
-import 'pages/client_auth_screen.dart';
+import 'marketer_home_page.dart';
+import 'create_store_order_page.dart';
+
+// --- الثوابت اللونية ---
+const Color kPrimaryDark = Color(0xFF1B233A);
+const Color kAccentOrange = Color(0xFFFF7A00);
 
 class MandoobLoginPage extends StatefulWidget {
   const MandoobLoginPage({super.key});
@@ -20,19 +28,10 @@ class MandoobLoginPage extends StatefulWidget {
 }
 
 class MandoobLoginPageState extends State<MandoobLoginPage> {
-  final usernameController = TextEditingController();
-  final passwordController = TextEditingController();
-  final TextEditingController phoneController = TextEditingController();
+  bool _isLoading = false;
 
-  static const String _whatsappNumber = '+201500083403';
-
-  @override
-  void dispose() {
-    usernameController.dispose();
-    passwordController.dispose();
-    phoneController.dispose();
-    super.dispose();
-  }
+  final GoogleSignIn _googleSignIn = GoogleSignIn();
+  final FirebaseAuth _auth = FirebaseAuth.instance;
 
   Future<void> _updateAgentStatusInFirestore(
     String agentId,
@@ -55,428 +54,391 @@ class MandoobLoginPageState extends State<MandoobLoginPage> {
           .collection('agents')
           .doc(agentId)
           .set(updateData, SetOptions(merge: true));
-
-      debugPrint('Agent status updated in Firestore: $isOnline for $agentId');
     } catch (e) {
       debugPrint('Error updating agent status in Firestore: $e');
     }
   }
 
-  Future<void> _login() async {
-    String username = usernameController.text.trim();
-    String password = passwordController.text.trim();
+  Future<bool> _checkInternetConnection() async {
+    if (kIsWeb) return true;
+    try {
+      final result = await InternetAddress.lookup('google.com');
+      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
+    } on SocketException catch (_) {
+      return false;
+    }
+  }
 
-    if (username.isEmpty || password.isEmpty) {
+  // 🚀 تسجيل الدخول التلقائي والكامل بواسطة حساب جوجل وتأكيد Firebase Auth
+  Future<void> _signInWithGoogleAndVerify() async {
+    bool isConnected = await _checkInternetConnection();
+    if (!isConnected) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('الرجاء إدخال اسم المستخدم وكلمة السر')),
+        const SnackBar(
+          content: Text('⚠️ لا يوجد اتصال بالإنترنت، يرجى التأكد من الشبكة'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
 
+    setState(() => _isLoading = true);
+
     try {
-      DocumentSnapshot superAdminDoc = await FirebaseFirestore.instance
-          .collection('super_admins')
-          .doc(username)
-          .get();
+      // 1️⃣ إظهار قائمة إيميلات جوجل على الهاتف
+      await _googleSignIn.signOut();
+      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
 
-      if (superAdminDoc.exists && superAdminDoc.data() != null) {
-        Map<String, dynamic> adminData =
-            superAdminDoc.data() as Map<String, dynamic>;
-        String storedAdminPassword = adminData.containsKey('password')
-            ? adminData['password']
-            : '';
-        String adminName = adminData.containsKey('adminName')
-            ? adminData['adminName']
-            : 'سوبر أدمن';
+      if (googleUser == null) {
+        // إلغاء الاختيار من قِبل المستخدم
+        setState(() => _isLoading = false);
+        return;
+      }
 
-        if (storedAdminPassword == password) {
+      // 2️⃣ التوثيق الآمن في Firebase Auth باستخدام اعتمادات Google Credential
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
+      final AuthCredential credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      final UserCredential userCredential = await _auth.signInWithCredential(
+        credential,
+      );
+
+      String inputGmail = userCredential.user?.email ?? googleUser.email.trim();
+
+      // 3️⃣ البحث المتوازي والسريع في كولكشنز المنظومة
+      final results = await Future.wait([
+        FirebaseFirestore.instance
+            .collection('agents')
+            .where('gmail', isEqualTo: inputGmail)
+            .limit(1)
+            .get(),
+        FirebaseFirestore.instance
+            .collection('managers')
+            .where('gmail', isEqualTo: inputGmail)
+            .limit(1)
+            .get(),
+        FirebaseFirestore.instance
+            .collection('marketers')
+            .where('gmail', isEqualTo: inputGmail)
+            .limit(1)
+            .get(),
+        FirebaseFirestore.instance
+            .collection('pnges_stores')
+            .where('gmail', isEqualTo: inputGmail)
+            .limit(1)
+            .get(),
+        FirebaseFirestore.instance
+            .collection('super_admins')
+            .where('gmail', isEqualTo: inputGmail)
+            .limit(1)
+            .get(),
+      ]);
+
+      DocumentSnapshot? matchedDoc;
+      String? userRole;
+
+      if (results[0].docs.isNotEmpty) {
+        matchedDoc = results[0].docs.first;
+        userRole = 'agent';
+      } else if (results[1].docs.isNotEmpty) {
+        matchedDoc = results[1].docs.first;
+        userRole = 'manager';
+      } else if (results[2].docs.isNotEmpty) {
+        matchedDoc = results[2].docs.first;
+        userRole = 'marketer';
+      } else if (results[3].docs.isNotEmpty) {
+        matchedDoc = results[3].docs.first;
+        userRole = 'store';
+      } else if (results[4].docs.isNotEmpty) {
+        matchedDoc = results[4].docs.first;
+        userRole = 'super_admin';
+      }
+
+      // 🛑 تراجع وتسجيل خروج فوراً إذا كان الإيميل غير مسجل بالسيستم
+      if (matchedDoc == null || userRole == null) {
+        await _auth.signOut();
+        await _googleSignIn.signOut();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '❌ البريد ($inputGmail) غير مسجل في أي حساب بالمنظومة!',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final userData = matchedDoc.data() as Map<String, dynamic>;
+      final prefs = await SharedPreferences.getInstance();
+
+      // 4️⃣ مطابقة شروط الدور والتوجيه للشاشة المخصصة
+      if (userRole == 'agent') {
+        bool isActive = userData['isActive'] ?? true;
+        if (!isActive) {
+          await _auth.signOut();
+          await _googleSignIn.signOut();
           if (!mounted) return;
-
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('✅ تم تسجيل الدخول كمسؤول عام بنجاح!'),
-            ),
-          );
-
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('userType', 'super_admin');
-          await prefs.setString('adminName', adminName);
-          await prefs.setString('adminId', username);
-
-          usernameController.clear();
-          passwordController.clear();
-
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) =>
-                  SuperAdminDashboardPage(adminName: adminName),
+              content: Text('تم إيقاف حسابك. الرجاء التواصل مع الإدارة.'),
+              backgroundColor: Colors.red,
             ),
           );
           return;
         }
-      }
-
-      DocumentSnapshot managerDoc = await FirebaseFirestore.instance
-          .collection('managers')
-          .doc(username)
-          .get();
-
-      if (managerDoc.exists && managerDoc.data() != null) {
-        Map<String, dynamic> managerData =
-            managerDoc.data() as Map<String, dynamic>;
-        String storedManagerPassword = managerData.containsKey('password')
-            ? managerData['password']
-            : '';
-        String managerName = managerData.containsKey('managerName')
-            ? managerData['managerName']
-            : 'مدير';
-        String managerPhone = managerData.containsKey('phone')
-            ? managerData['phone']
-            : '';
-
-        if (storedManagerPassword == password) {
-          if (!mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('✅ تم تسجيل الدخول كمدير بنجاح!')),
-          );
-
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('userType', 'manager');
-          await prefs.setString('managerId', username);
-          await prefs.setString('managerName', managerName);
-          await prefs.setString('managerPhone', managerPhone);
-
-          usernameController.clear();
-          passwordController.clear();
-
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => ManagerHomePage(
-                managerName: managerName,
-                managerId: username,
-              ),
-            ),
-          );
-          return;
-        }
-      }
-
-      DocumentSnapshot agentDoc = await FirebaseFirestore.instance
-          .collection('agents')
-          .doc(username)
-          .get();
-
-      if (!mounted) return;
-
-      if (agentDoc.exists && agentDoc.data() != null) {
-        String storedPassword = agentDoc['password'] ?? '';
-        String agentName = agentDoc['agentName'] ?? 'غير معروف';
-        String agentPhone = agentDoc['agentPhone'] ?? '';
-
-        double commissionRate = (agentDoc['commissionRate'] is num)
-            ? agentDoc['commissionRate'].toDouble()
-            : 0.10;
-        int completedOrdersCount = (agentDoc['completedOrdersCount'] is int)
-            ? agentDoc['completedOrdersCount']
-            : 0;
 
         double currentDues = 0.0;
-
-        if (agentDoc['currentDues'] != null) {
-          dynamic duesValue = agentDoc['currentDues'];
-          if (duesValue is num) {
-            currentDues = duesValue.toDouble();
-          } else if (duesValue is String) {
-            currentDues = double.tryParse(duesValue) ?? 0.0;
-          }
+        if (userData['currentDues'] != null) {
+          dynamic duesValue = userData['currentDues'];
+          currentDues = duesValue is num
+              ? duesValue.toDouble()
+              : (double.tryParse(duesValue.toString()) ?? 0.0);
         }
 
-        double duesLimit = (agentDoc['duesLimit'] is num)
-            ? agentDoc['duesLimit'].toDouble()
+        double duesLimit = (userData['duesLimit'] is num)
+            ? userData['duesLimit'].toDouble()
             : 500.0;
-        bool isActive = agentDoc['isActive'] ?? true;
-
-        String? paymentPhoneNumber = (agentDoc['paymentPhoneNumber'] is String)
-            ? agentDoc['paymentPhoneNumber']
-            : (agentDoc['paymentPhoneNumber'] is num
-                  ? agentDoc['paymentPhoneNumber'].toString()
-                  : null);
-
-        double totalEarnings = (agentDoc['totalEarnings'] is num)
-            ? agentDoc['totalEarnings'].toDouble()
-            : 0.0;
-
-        bool hasActiveOrder = agentDoc['hasActiveOrder'] ?? false;
-
-        if (!isActive) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'تم إيقاف حسابك. الرجاء التواصل مع الإدارة.',
-                style: TextStyle(color: Colors.white),
-              ),
-              backgroundColor: Colors.red,
-              duration: Duration(seconds: 5),
-            ),
-          );
-          return;
-        }
 
         if (currentDues >= duesLimit) {
+          await _auth.signOut();
+          await _googleSignIn.signOut();
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
                 'لقد وصلت للحد الأقصى للمستحقات ($duesLimit جنيه). يرجى السداد لمواصلة العمل.',
-                style: const TextStyle(color: Colors.white),
               ),
               backgroundColor: Colors.red,
-              duration: const Duration(seconds: 5),
             ),
           );
           return;
         }
 
-        if (storedPassword == password) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('✅ تم تسجيل الدخول بنجاح!')),
-          );
+        String agentId = matchedDoc.id;
+        String agentName = userData['agentName'] ?? 'غير معروف';
+        String agentPhone = userData['agentPhone'] ?? agentId;
+        double commissionRate = (userData['commissionRate'] is num)
+            ? userData['commissionRate'].toDouble()
+            : 0.10;
+        int completedOrdersCount = (userData['completedOrdersCount'] is int)
+            ? userData['completedOrdersCount']
+            : 0;
+        String? paymentPhoneNumber = userData['paymentPhoneNumber']?.toString();
+        double totalEarnings = (userData['totalEarnings'] is num)
+            ? userData['totalEarnings'].toDouble()
+            : 0.0;
+        bool hasActiveOrder = userData['hasActiveOrder'] ?? false;
 
-          String? fcmToken = await FirebaseMessaging.instance.getToken();
-          debugPrint('FCM Token on login: $fcmToken');
-
-          await _updateAgentStatusInFirestore(
-            username,
-            true,
-            fcmToken: fcmToken,
-          );
-
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('userType', 'agent');
-          await prefs.setString('agentId', username);
-          await prefs.setString('agentName', agentName);
-          await prefs.setString('agentPhone', agentPhone);
-          await prefs.setDouble('commissionRate', commissionRate);
-          await prefs.setInt('completedOrdersCount', completedOrdersCount);
-          await prefs.setDouble('currentDues', currentDues);
-          await prefs.setDouble('duesLimit', duesLimit);
-          await prefs.setBool('isActive', isActive);
-
-          if (paymentPhoneNumber != null) {
-            await prefs.setString('paymentPhoneNumber', paymentPhoneNumber);
-          } else {
-            await prefs.remove('paymentPhoneNumber');
-          }
-
-          await prefs.setDouble('totalEarnings', totalEarnings);
-
-          usernameController.clear();
-          passwordController.clear();
-
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => MandoobHomePage(
-                agentName: agentName,
-                agentPhone: agentPhone,
-                onOrderDelivered: () {},
-                onLogout: () {},
-                hasActiveOrder: hasActiveOrder,
-              ),
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('❌ كلمة السر غير صحيحة')),
-          );
+        if (!userData.containsKey('maxOrders')) {
+          await matchedDoc.reference.update({'maxOrders': 4});
         }
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('❌ اسم المستخدم غير موجود أو كلمة السر غير صحيحة'),
+
+        String? fcmToken = await FirebaseMessaging.instance.getToken();
+        await _updateAgentStatusInFirestore(agentId, true, fcmToken: fcmToken);
+
+        String currentCycleId = userData['currentCycleId']?.toString() ?? '0';
+        if (!userData.containsKey('currentCycleId')) {
+          await matchedDoc.reference.update({'currentCycleId': '0'});
+        }
+
+        await prefs.setString('currentCycleId', currentCycleId);
+        await prefs.setString('userType', 'agent');
+        await prefs.setString('agentId', agentId);
+        await prefs.setString('agentName', agentName);
+        await prefs.setString('agentPhone', agentPhone);
+        await prefs.setDouble('commissionRate', commissionRate);
+        await prefs.setInt('completedOrdersCount', completedOrdersCount);
+        await prefs.setDouble('currentDues', currentDues);
+        await prefs.setDouble('duesLimit', duesLimit);
+        await prefs.setBool('isActive', isActive);
+        if (paymentPhoneNumber != null) {
+          await prefs.setString('paymentPhoneNumber', paymentPhoneNumber);
+        }
+        await prefs.setDouble('totalEarnings', totalEarnings);
+
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => MandoobHomePage(
+              agentName: agentName,
+              agentPhone: agentPhone,
+              onOrderDelivered: () {},
+              onLogout: () {},
+              hasActiveOrder: hasActiveOrder,
+            ),
+          ),
+        );
+      } else if (userRole == 'manager') {
+        String managerId = matchedDoc.id;
+        String managerName = userData['managerName'] ?? 'مدير';
+        String managerPhone = userData['phone'] ?? managerId;
+
+        await prefs.setString('userType', 'manager');
+        await prefs.setString('managerId', managerId);
+        await prefs.setString('managerName', managerName);
+        await prefs.setString('managerPhone', managerPhone);
+
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) =>
+                ManagerHomePage(managerName: managerName, managerId: managerId),
+          ),
+        );
+      } else if (userRole == 'marketer') {
+        String marketerId = matchedDoc.id;
+        String marketerName = userData['name'] ?? 'مسوق';
+        String marketerPhone = userData['phone'] ?? marketerId;
+
+        await prefs.setString('userType', 'marketer');
+        await prefs.setString('marketerId', marketerId);
+        await prefs.setString('marketerName', marketerName);
+
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => MarketerHomePage(
+              marketerId: marketerId,
+              marketerName: marketerName,
+              marketerPhone: marketerPhone,
+            ),
+          ),
+        );
+      } else if (userRole == 'store') {
+        String storeId = matchedDoc.id;
+        String storeName = userData['storeName'] ?? 'محل غير معروف';
+        String storeAddress = userData['address'] ?? '';
+        String managerId = userData['manager_id'] ?? '';
+
+        await prefs.setString('userType', 'store');
+        await prefs.setString('storeId', storeId);
+        await prefs.setString('storeName', storeName);
+        await prefs.setString('managerId', managerId);
+        await prefs.setString('username', storeId);
+
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => CreateStoreOrderPage(
+              storePhone: storeId,
+              storeName: storeName,
+              initialStoreAddress: storeAddress,
+              managerId: managerId,
+            ),
+          ),
+        );
+      } else if (userRole == 'super_admin') {
+        String adminId = matchedDoc.id;
+        String adminName = userData['adminName'] ?? 'سوبر أدمن';
+
+        await prefs.setString('userType', 'super_admin');
+        await prefs.setString('adminName', adminName);
+        await prefs.setString('adminId', adminId);
+
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => SuperAdminDashboardPage(adminName: adminName),
           ),
         );
       }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ فشل التوثيق عبر جوجل: ${e.message}'),
+          backgroundColor: Colors.red,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ حدث خطأ أثناء تسجيل الدخول: $e')),
+        SnackBar(content: Text('❌ حدث خطأ: $e'), backgroundColor: Colors.red),
       );
-      debugPrint('Login error: $e');
-    }
-  }
-
-  void _navigateToClientLogin() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const ClientAuthScreen()),
-    );
-  }
-
-  Future<void> _launchWhatsApp() async {
-    final String message =
-        "مرحباً، أود إنشاء حساب جديد في تطبيقكم والاشتراك معكم.";
-    final Uri url = Uri.parse(
-      "whatsapp://send?phone=$_whatsappNumber&text=${Uri.encodeComponent(message)}",
-    );
-
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url);
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'لا يمكن فتح الواتساب. يرجى التأكد من تثبيت تطبيق الواتساب على جهازك.',
-          ),
-        ),
-      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text(
-          'تسجيل الدخول (المناديب/الإدارة)',
-          style: TextStyle(color: Colors.white),
+          'تسجيل الدخول',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.blue,
+        backgroundColor: kPrimaryDark,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const SizedBox(height: 30),
-
-            TextField(
-              controller: usernameController,
-              keyboardType: TextInputType.text,
-              decoration: InputDecoration(
-                labelText: 'اسم المستخدم (ID أو رقم الهاتف)',
-                hintText: 'أدخل اسم المستخدم الخاص بك',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                prefixIcon: const Icon(Icons.person),
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 16.0,
-                  horizontal: 16.0,
-                ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Image.asset(
+                'assets/appicon.jpg',
+                height: 140,
+                width: 140,
+                fit: BoxFit.contain,
               ),
-            ),
-            const SizedBox(height: 15),
-
-            TextField(
-              controller: passwordController,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: 'كلمة السر',
-                hintText: 'أدخل كلمة السر الخاصة بك',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                prefixIcon: const Icon(Icons.lock),
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 16.0,
-                  horizontal: 16.0,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 30),
-
-            ElevatedButton(
-              onPressed: _login,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 5,
-              ),
-              child: const Text(
-                'تسجيل الدخول (مناديب/إدارة)',
-                style: TextStyle(fontSize: 18),
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            OutlinedButton(
-              onPressed: _navigateToClientLogin,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.blue,
-                side: const BorderSide(color: Colors.blue, width: 1.5),
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const SizedBox(
-                width: double.infinity,
-                child: Center(
-                  child: Text(
-                    'تسجيل الدخول كعميل',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 25),
-
-            Text(
-              'لإنشاء حساب جديد والاشتراك معنا، يرجى إرسال البيانات التالية عبر الواتساب:',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, color: Colors.grey[700]),
-            ),
-
-            const SizedBox(height: 10),
-
-            Text(
-              '• اسمك الكامل\n• رقم هاتفك\n• صورة واضحة لبطاقة هويتك (الوجهين)',
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey[800],
-                height: 1.5,
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            Text(
-              'تواصل معنا الآن على الواتساب:',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, color: Colors.grey[700]),
-            ),
-
-            const SizedBox(height: 5),
-
-            GestureDetector(
-              onTap: _launchWhatsApp,
-              child: const Text(
-                '01556798005',
-                textAlign: TextAlign.center,
+              const SizedBox(height: 35),
+              const Text(
+                'مرحباً بك في ادارة بنجز ',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: Colors.blue,
-                  decoration: TextDecoration.underline,
+                  color: kPrimaryDark,
                 ),
               ),
-            ),
-
-            const SizedBox(height: 20),
-          ],
+              const SizedBox(height: 8),
+              const Text(
+                'اختر حساب جوجل المسجل لدى الإدارة للدخول مباشرة',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: Colors.grey),
+              ),
+              const SizedBox(height: 40),
+              _isLoading
+                  ? const CircularProgressIndicator(color: kAccentOrange)
+                  : ElevatedButton.icon(
+                      onPressed: _signInWithGoogleAndVerify,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: kPrimaryDark,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(double.infinity, 54),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 4,
+                      ),
+                      icon: const Icon(
+                        Icons.account_circle,
+                        color: kAccentOrange,
+                        size: 28,
+                      ),
+                      label: const Text(
+                        'تسجيل الدخول بواسطة جوجل',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+            ],
+          ),
         ),
       ),
     );

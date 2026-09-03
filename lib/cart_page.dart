@@ -6,12 +6,20 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:connectivity_plus/connectivity_plus.dart'; // 💡 لازم تضيفها في pubspec.yaml
+import 'package:connectivity_plus/connectivity_plus.dart';
 import '../services/cart_provider.dart';
 import 'package:latlong2/latlong.dart' as latlong;
 import 'package:zed/order_tracking_page.dart';
+import 'package:flutter/services.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
-// صفحة السلة الاحترافية مع حساب التوصيل ورسالة تأكيد
+class BngezTheme {
+  static const Color primaryNavy = Color(0xFF0F172A); // كحلي غامق
+  static const Color accentOrange = Color(0xFFFF6600); // برتقالي حيوي
+  static const Color backgroundLight = Color(0xFFF8FAFC); // خلفية فاتحة ونظيفة
+}
+
+// صفحة السلة الاحترافية مع حساب التوصيل الديناميكي ورسالة تأكيد
 class CartPage extends StatefulWidget {
   final double storeLatitude;
   final double storeLongitude;
@@ -19,7 +27,7 @@ class CartPage extends StatefulWidget {
   final String storeAddress;
   final String storeRegion;
   final double profitPercentage;
-  final String storePhone; // 👈 لازم تكون موجودة هنا
+  final String storePhone;
 
   const CartPage({
     super.key,
@@ -40,52 +48,142 @@ class _CartPageState extends State<CartPage> {
   int clientPoints = 0;
   bool usePoints = false;
 
+  String paymentMethod = 'cash';
+  String vodafoneCashNumber = '01500083403';
+  double pointsRatio = 0.0;
   ValueNotifier<latlong.LatLng?> selectedLocation =
       ValueNotifier<latlong.LatLng?>(null);
   final _couponController = TextEditingController();
   double couponDiscount = 0.0;
   bool couponApplied = false;
 
+  double? _deliveryFee;
+  bool _isLoadingDeliveryFee = true;
+
   @override
   void initState() {
     super.initState();
     _loadClientPoints();
+    _loadAppConfig();
+    _initDeliveryFee();
+  }
+
+  Future<void> _initDeliveryFee() async {
+    setState(() {
+      _isLoadingDeliveryFee = true;
+    });
+    _deliveryFee = await _calculateDeliveryFee();
+    if (mounted) {
+      setState(() {
+        _isLoadingDeliveryFee = false;
+      });
+    }
+  }
+
+  Future<void> _loadAppConfig() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('settings')
+          .doc('app_config')
+          .get();
+
+      if (doc.exists && doc.data() != null) {
+        final data = doc.data()!;
+        final fetchedNumber =
+            data['vodafoneCashNumber'] ??
+            data['vodafone_cash_number'] ??
+            '01500083403';
+
+        final fetchedRatio =
+            (data['points_ratio'] ?? data['pointsRatio'] ?? 0.0).toDouble();
+
+        if (mounted) {
+          setState(() {
+            vodafoneCashNumber = fetchedNumber.toString();
+            pointsRatio = fetchedRatio;
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error loading app config: $e');
+    }
   }
 
   Future<void> _loadClientPoints() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    final doc = await FirebaseFirestore.instance
-        .collection('clients')
-        .doc(user.uid)
-        .get();
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('clients')
+          .doc(user.uid)
+          .get();
 
-    if (doc.exists && doc.data()!.containsKey('points')) {
-      setState(() {
-        clientPoints = doc['points'];
-      });
+      if (doc.exists && doc.data()!.containsKey('points')) {
+        if (mounted) {
+          setState(() {
+            clientPoints = doc['points'];
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error loading client points: $e');
     }
   }
 
   @override
   void dispose() {
-    selectedLocation.dispose(); // ✨ ما تنساش تنظفه
+    selectedLocation.dispose();
+    _couponController.dispose();
     super.dispose();
   }
 
-  double? _deliveryFee;
-
-  Future<double> _calculateDeliveryFee(latlong.LatLng? customerLocation) async {
+  // 🚲 دالة حساب رسوم التوصيل ديناميكياً بناءً على إعدادات Firestore
+  Future<double> _calculateDeliveryFee() async {
     try {
-      // 💡 الحصول على موقع العميل الحالي (المرحلة الأولى في الحساب)
+      // 1. جلب إعدادات التوصيل من فايربيس (مجموعة settings -> مستند delivery_config)
+      double baseFee = 20.0;
+      double baseKm = 1.0;
+      double extraKmRate = 5.0; // قيمة افتراضية احتياطية
+
+      try {
+        final configDoc = await FirebaseFirestore.instance
+            .collection('settings')
+            .doc('delivery_config')
+            .get();
+
+        if (configDoc.exists && configDoc.data() != null) {
+          final data = configDoc.data()!;
+          baseFee = (data['baseFee'] ?? 20.0).toDouble();
+          baseKm = (data['baseKm'] ?? 1.0).toDouble();
+          extraKmRate = (data['extraKmRate'] ?? 3.0).toDouble();
+        }
+      } catch (e) {
+        debugPrint('Error loading delivery config, using defaults: $e');
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          return baseFee;
+        }
+      }
+      if (permission == LocationPermission.deniedForever) {
+        return baseFee;
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
         ),
       );
 
-      // 💡 حساب المسافة الكلية بالكيلومتر
+      selectedLocation.value = latlong.LatLng(
+        position.latitude,
+        position.longitude,
+      );
+
       double distanceInMeters = Geolocator.distanceBetween(
         widget.storeLatitude,
         widget.storeLongitude,
@@ -94,68 +192,29 @@ class _CartPageState extends State<CartPage> {
       );
       double distanceInKm = distanceInMeters / 1000;
 
-      // 🚦 بدء الحساب بناءً على الشرائح الجديدة 🚦
       double fee = 0;
       double remainingDistance = distanceInKm;
 
-      // 1. أول كيلو متر (20 جنيه)
+      // حساب رسوم المسافة الأساسية
       if (remainingDistance > 0) {
-        fee += 20;
-        remainingDistance -= 1;
+        fee += baseFee;
+        remainingDistance -= baseKm;
       }
 
-      // 2. من بعد 1 كم لحد 3 كم (بزيادة 2 جنيه لكل كيلو)
+      // حساب المسافات الإضافية بناءً على السعر المسترجع من قاعدة البيانات
       if (remainingDistance > 0) {
-        // الحد الأقصى للمرحلة دي 2 كيلو (من 1 كم لحد 3 كم)
-        double segmentDistance = remainingDistance.clamp(0, 2);
-        // التقريب لأعلى هو اللي بيضمن إن 1.1 كم تتحسب 2 كم إضافي
-        fee += segmentDistance.ceil() * 3;
-        remainingDistance -= segmentDistance;
-      }
-
-      // 3. من بعد 3 كم لحد 7 كم (بزيادة 3 جنيه لكل كيلو)
-      if (remainingDistance > 0) {
-        double segmentDistance = remainingDistance.clamp(0, 7);
-        fee += segmentDistance.ceil() * 3;
-        remainingDistance -= segmentDistance;
-      }
-
-      // 4. بعد 7 كم (بزيادة 8 جنيه لكل كيلو)
-      if (remainingDistance > 0) {
-        // كل المسافة اللي فاضلة بتتحسب بـ 8 جنيه لكل كيلو
-        fee += remainingDistance.ceil() * 15;
+        fee += remainingDistance.ceil() * extraKmRate;
       }
 
       return fee;
     } catch (e) {
       debugPrint('Delivery fee calculation failed: $e');
-      return 20;
+      return 20.0;
     }
   }
 
-  Future<int> _getNextOrderNumber() async {
-    final counterRef = FirebaseFirestore.instance
-        .collection('metadata')
-        .doc('order_counter');
-
-    return FirebaseFirestore.instance.runTransaction((transaction) async {
-      final snapshot = await transaction.get(counterRef);
-
-      int currentNumber = 100; // البداية من 100
-      if (snapshot.exists && snapshot.data()!.containsKey('lastNumber')) {
-        currentNumber = snapshot['lastNumber'] as int;
-      }
-
-      final nextNumber = currentNumber + 1;
-      transaction.set(counterRef, {'lastNumber': nextNumber});
-
-      return nextNumber;
-    });
-  }
-
-  // 📌 الدالة الجديدة: لعرض الصورة بملء الشاشة مع الزوم
   void _showZoomableImage(BuildContext context, String imageUrl) {
-    if (imageUrl.isEmpty) return; // لو مفيش صورة مفيش حاجة هتحصل
+    if (imageUrl.isEmpty) return;
 
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -168,7 +227,6 @@ class _CartPageState extends State<CartPage> {
               style: TextStyle(color: Colors.white),
             ),
           ),
-          // 💡 هنا استخدمنا PhotoView لعرض الصورة مع إمكانية الزوم
           body: photo_view.PhotoView(
             imageProvider: NetworkImage(imageUrl),
             backgroundDecoration: const BoxDecoration(color: Colors.black),
@@ -190,7 +248,7 @@ class _CartPageState extends State<CartPage> {
         return const AlertDialog(
           content: Row(
             children: [
-              CircularProgressIndicator(),
+              CircularProgressIndicator(color: BngezTheme.accentOrange),
               SizedBox(width: 20),
               Text("جاري إرسال الطلب..."),
             ],
@@ -245,25 +303,9 @@ class _CartPageState extends State<CartPage> {
       }
       return;
     }
-    _deliveryFee = await _calculateDeliveryFee(selectedLocation.value);
+    _deliveryFee ??= await _calculateDeliveryFee();
     if (!mounted) {
-      Navigator.pop(context);
       return;
-    }
-
-    // ✨ شرط جديد: لو سعر التوصيل ما اتحسبش (طلعت قيمته null)
-    if (_deliveryFee == null) {
-      if (context.mounted) {
-        Navigator.pop(context); // قفل الـLoading
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'لم يتمكن التطبيق من حساب سعر التوصيل. يرجى المحاولة لاحقاً.',
-            ),
-          ),
-        );
-      }
-      return; // إلغاء إرسال الطلب
     }
 
     final Map<String, dynamic>? userData = await _showOrderDetailsDialog(
@@ -289,8 +331,18 @@ class _CartPageState extends State<CartPage> {
       await prefs.setString('customer_name', userData['name']);
       await prefs.setString('customer_phone', userData['phone']);
       await prefs.setString('customer_address', userData['address']);
-
       await prefs.setString('customer_notes', userData['notes']);
+    }
+
+    try {
+      await FirebaseFirestore.instance.collection('clients').doc(user.uid).set({
+        'name': userData['name'],
+        'phone': userData['phone'],
+        'address': userData['address'],
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('خطأ في حفظ بيانات العميل بالبروفايل: $e');
     }
 
     double pointsDiscount = 0;
@@ -302,15 +354,25 @@ class _CartPageState extends State<CartPage> {
     }
 
     final double finalTotal =
-        cart.totalAmount - pointsDiscount - couponDiscount + _deliveryFee!;
+        cart.totalAmount -
+        pointsDiscount -
+        couponDiscount +
+        (_deliveryFee ?? 20.0);
 
     final confirm =
         await showDialog<bool>(
           context: context,
           builder: (_) => AlertDialog(
-            title: const Text('تأكيد الطلب'),
+            title: const Text(
+              'تأكيد الطلب',
+              style: TextStyle(
+                color: BngezTheme.primaryNavy,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             content: Text(
-              'سعر التوصيل: ${_deliveryFee!.toStringAsFixed(2)} جنيه\n'
+              'طريقة الدفع: ${paymentMethod == 'vodafone_cash' ? 'فودافون كاش ($vodafoneCashNumber)' : 'كاش عند الاستلام'}\n'
+              'سعر التوصيل: ${(_deliveryFee ?? 20.0).toStringAsFixed(2)} جنيه\n'
               'خصم النقاط: ${pointsDiscount.toStringAsFixed(2)} جنيه\n'
               'خصم الكوبون: ${couponDiscount.toStringAsFixed(2)} جنيه\n'
               'الإجمالي النهائي: ${finalTotal.toStringAsFixed(2)} جنيه\n'
@@ -319,11 +381,20 @@ class _CartPageState extends State<CartPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء'),
+                child: const Text(
+                  'إلغاء',
+                  style: TextStyle(color: Colors.grey),
+                ),
               ),
               ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: BngezTheme.accentOrange,
+                ),
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('تأكيد'),
+                child: const Text(
+                  'تأكيد',
+                  style: TextStyle(color: Colors.white),
+                ),
               ),
             ],
           ),
@@ -341,7 +412,7 @@ class _CartPageState extends State<CartPage> {
         'size': item.size,
         'addons': item.addons,
         'subtotal': item.price * item.quantity,
-        'imageUrl': item.imageUrl, // ✅ هنا ضفنا رابط الصورة
+        'imageUrl': item.imageUrl,
       };
     }).toList();
 
@@ -355,115 +426,62 @@ class _CartPageState extends State<CartPage> {
       lng = (loc['longitude'] ?? 0.0).toDouble();
     }
 
-    // ✅ الحساب الجديد
-    final double totalProducts = cart.totalAmount; // اجمالي المنتجات
-    pointsDiscount = 0;
-
-    if (usePoints && clientPoints > 0) {
-      // كل نقطة = 1 جنيه
-      pointsDiscount = clientPoints.toDouble();
-
-      // منع الخصم من تجاوز إجمالي المنتجات
-      if (pointsDiscount > totalProducts) {
-        pointsDiscount = totalProducts;
-      }
-    }
-
-    final int earnedPoints = usePoints ? 0 : (totalProducts ~/ 100);
-
-    final double totalStorePayout =
-        totalProducts / (1 + widget.profitPercentage);
-
-    final double grandTotal =
-        totalProducts - pointsDiscount - couponDiscount + _deliveryFee!;
-    final orderNumber = await _getNextOrderNumber();
-
-    final orderData = {
-      'orderNumber': orderNumber,
-      'earnedPoints': earnedPoints,
-      'usedPoints': pointsDiscount.toInt(),
-
-      'store_id': cart.currentStoreId,
-      'items': orderItems,
-      'totalStorePayout': totalStorePayout,
-      'usedCoupon': couponApplied ? _couponController.text.trim() : null,
-      'couponDiscount': couponDiscount,
-      // 🟢 الاجمالي للعميل (منتجات + توصيل)
-      'grandTotal': grandTotal,
-
-      // 🟢 توثيق
-      'totalItemsPrice': totalProducts, // ✨ حقل جديد بديل لـ totalProducts
-      'profitPercentage': widget.profitPercentage,
-      'deliveryFee': _deliveryFee!,
-      'timestamp': FieldValue.serverTimestamp(),
-      'status': 'pending',
-      'customer_id': user.uid,
-      'customerName': userData['name'],
-      'customerPhone': userData['phone'],
-      'customerAddress': userData['address'],
-      'customerLocation': GeoPoint(lat, lng),
-      'storeLocation': GeoPoint(widget.storeLatitude, widget.storeLongitude),
-      'customerNotes': userData['notes'] ?? '',
-      'storeName': widget.storeName,
-      'storeAddress': widget.storeAddress,
-      'storeRegion': widget.storeRegion,
-      'storePhone': widget.storePhone, // ⬅️ إضافة هذا السطر
-    };
-
     try {
-      final newOrderRef = await FirebaseFirestore.instance
-          .collection('orders')
-          .add(orderData);
-      if (couponApplied) {
-        final couponRef = FirebaseFirestore.instance
-            .collection('coupons')
-            .doc(_couponController.text.trim());
-        await couponRef.update({
-          'usedBy': FieldValue.arrayUnion([user.uid]),
-        });
-      }
+      HttpsCallable callable = FirebaseFunctions.instance.httpsCallable(
+        'createOrderSecure',
+      );
 
-      if (usePoints && pointsDiscount > 0) {
-        await FirebaseFirestore.instance
-            .collection('clients')
-            .doc(user.uid)
-            .update({'points': clientPoints - pointsDiscount.toInt()});
-      }
+      final results = await callable.call({
+        'storeId': cart.currentStoreId,
+        'items': orderItems,
+        'customerLocation': {'latitude': lat, 'longitude': lng},
+        'storeLocation': {
+          'latitude': widget.storeLatitude,
+          'longitude': widget.storeLongitude,
+        },
+        'usePoints': usePoints,
+        'paymentMethod': paymentMethod,
+        'vodafoneCashNumber': paymentMethod == 'vodafone_cash'
+            ? vodafoneCashNumber
+            : null,
+        'couponCode': couponApplied ? _couponController.text.trim() : null,
+        'profitPercentage': widget.profitPercentage,
+        'storeName': widget.storeName,
+        'storeAddress': widget.storeAddress,
+        'storeRegion': widget.storeRegion,
+        'storePhone': widget.storePhone,
+        'userData': {
+          'name': userData['name'],
+          'phone': userData['phone'],
+          'address': userData['address'],
+          'notes': userData['notes'] ?? '',
+        },
+      });
 
-      final storeOrdersCollection = FirebaseFirestore.instance
-          .collection('stores')
-          .doc(cart.currentStoreId)
-          .collection('orders');
-
-      await storeOrdersCollection.doc(newOrderRef.id).set(orderData);
+      final data = results.data as Map<dynamic, dynamic>;
+      final String orderId = data['orderId'];
 
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('active_order_id', newOrderRef.id);
+      await prefs.setString('active_order_id', orderId);
       await prefs.setString('active_store_id', cart.currentStoreId ?? '');
 
       if (context.mounted) {
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (context) => OrderTrackingPage(orderId: newOrderRef.id),
+            builder: (context) => OrderTrackingPage(orderId: orderId),
           ),
         );
       }
       cart.clearCart();
     } catch (e) {
       if (context.mounted) {
-        String errorMessage = 'حدث خطأ غير معروف: $e';
-        if (e is FirebaseException) {
-          if (e.code == 'permission-denied') {
-            errorMessage = 'لا يوجد لديك صلاحية لإرسال الطلب.';
-          } else if (e.code == 'unavailable') {
-            errorMessage = 'تأكد من اتصالك بالإنترنت وحاول مرة أخرى.';
-          } else {
-            errorMessage = 'حدث خطأ في قاعدة البيانات: ${e.message}';
-          }
+        String errorMessage = 'حدث خطأ أثناء إرسال الطلب: $e';
+        if (e is FirebaseFunctionsException) {
+          errorMessage = 'خطأ من الخادم: ${e.message}';
         }
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(errorMessage)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorMessage), backgroundColor: Colors.red),
+        );
       }
     }
   }
@@ -472,17 +490,57 @@ class _CartPageState extends State<CartPage> {
     final code = _couponController.text.trim();
     if (code.isEmpty) return;
 
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('من فضلك سجل الدخول أولاً لاستخدام الكوبون.'),
+          ),
+        );
+      }
+      return;
+    }
+
     try {
       final doc = await FirebaseFirestore.instance
           .collection('coupons')
           .doc(code)
           .get();
 
+      if (!mounted) return;
+
       if (doc.exists) {
         final data = doc.data()!;
-        final discount = data['discount'] ?? 0;
 
-        // التحقق من انتهاء الصلاحية
+        final List<dynamic> usedBy = data['usedBy'] ?? [];
+        if (usedBy.contains(user.uid)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'لقد قمت باستخدام هذا الكوبون من قبل ولا يمكنك استخدامه مرة أخرى',
+              ),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
+
+        final discount = data['discount'] ?? 0;
+        final minOrderAmount = (data['minOrderAmount'] ?? 0).toDouble();
+        final cart = Provider.of<CartProvider>(context, listen: false);
+
+        if (cart.totalAmount < minOrderAmount) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'لا يمكن استخدام الكوبون إلا عند طلب بقيمة $minOrderAmount جنيه أو أكثر',
+              ),
+            ),
+          );
+          return;
+        }
+
         final expiry = data['expiry'] as Timestamp?;
         if (expiry != null && expiry.toDate().isBefore(DateTime.now())) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -491,9 +549,7 @@ class _CartPageState extends State<CartPage> {
           return;
         }
 
-        // التحقق من عدد الاستخدامات
         final maxUses = data['maxUses'] ?? 0;
-        final usedBy = List<String>.from(data['usedBy'] ?? []);
         if (maxUses > 0 && usedBy.length >= maxUses) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('تم استخدام الكوبون بالكامل')),
@@ -501,7 +557,6 @@ class _CartPageState extends State<CartPage> {
           return;
         }
 
-        // كل شيء تمام: طبق الخصم
         setState(() {
           couponDiscount = discount.toDouble();
           couponApplied = true;
@@ -520,125 +575,369 @@ class _CartPageState extends State<CartPage> {
         ).showSnackBar(const SnackBar(content: Text('الكوبون غير صالح')));
       }
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('خطأ في تطبيق الكوبون: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('خطأ في تطبيق الكوبون: $e')));
+      }
     }
   }
 
-  // 📌 الكود الخاص بالنافذة المنبثقة لبيانات العميل
   Future<Map<String, dynamic>?> _showOrderDetailsDialog(
     BuildContext context,
   ) async {
     final prefs = await SharedPreferences.getInstance();
+    final user = FirebaseAuth.instance.currentUser;
 
-    final nameController = TextEditingController(
-      text: prefs.getString('customer_name') ?? '',
-    );
-    final phoneController = TextEditingController(
-      text: prefs.getString('customer_phone') ?? '',
-    );
-    final addressController = TextEditingController(
-      text: prefs.getString('customer_address') ?? '',
-    );
+    String initialName = prefs.getString('customer_name') ?? '';
+    String initialPhone = prefs.getString('customer_phone') ?? '';
+    String initialAddress = prefs.getString('customer_address') ?? '';
+
+    if (user != null) {
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('clients')
+            .doc(user.uid)
+            .get();
+
+        if (doc.exists) {
+          final data = doc.data() ?? {};
+          final firestoreName = data['name']?.toString() ?? '';
+          final firestorePhone = data['phone']?.toString() ?? '';
+          final firestoreAddress = data['address']?.toString() ?? '';
+
+          if (firestoreName.isNotEmpty && firestoreName != 'غير متوفر') {
+            initialName = firestoreName;
+          }
+          if (firestorePhone.isNotEmpty) {
+            initialPhone = firestorePhone;
+          }
+          if (firestoreAddress.isNotEmpty) {
+            initialAddress = firestoreAddress;
+          }
+        }
+      } catch (e) {
+        debugPrint('خطأ في جلب بيانات العميل من Firestore: $e');
+      }
+    }
+
+    final nameController = TextEditingController(text: initialName);
+    final phoneController = TextEditingController(text: initialPhone);
+    final addressController = TextEditingController(text: initialAddress);
     final notesController = TextEditingController(
       text: prefs.getString('customer_notes') ?? '',
     );
 
-    // ✅ الكود بعد التعديل: هيجيب موقع الجهاز الحالي فقط
-
-    latlong.LatLng? location;
-    try {
-      Position pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
-      );
-      location = latlong.LatLng(pos.latitude, pos.longitude);
-    } catch (e) {
-      debugPrint('Error getting current location: $e');
+    latlong.LatLng? location = selectedLocation.value;
+    if (location == null) {
+      try {
+        Position pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+          ),
+        );
+        location = latlong.LatLng(pos.latitude, pos.longitude);
+      } catch (e) {
+        debugPrint('Error getting current location: $e');
+      }
     }
 
-    final saveDetails = ValueNotifier(prefs.getBool('save_details') ?? false);
+    final saveDetails = ValueNotifier(prefs.getBool('save_details') ?? true);
+
+    InputDecoration customInputDecoration({
+      required String label,
+      required String hint,
+      required IconData icon,
+    }) {
+      return InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon, color: BngezTheme.accentOrange),
+        filled: true,
+        fillColor: const Color(0xFFF8FAFC),
+        counterText: '',
+        labelStyle: const TextStyle(
+          fontSize: 14,
+          color: BngezTheme.primaryNavy,
+        ),
+        hintStyle: const TextStyle(fontSize: 12, color: Colors.grey),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(
+            color: BngezTheme.accentOrange,
+            width: 2,
+          ),
+        ),
+      );
+    }
 
     return showDialog<Map<String, dynamic>>(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('أدخل بياناتك'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 8,
+          ),
+          titlePadding: const EdgeInsets.only(
+            top: 20,
+            left: 20,
+            right: 20,
+            bottom: 8,
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: BngezTheme.accentOrange.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.assignment_ind_rounded,
+                  color: BngezTheme.accentOrange,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'بيانات التوصيل',
+                    style: TextStyle(
+                      color: BngezTheme.primaryNavy,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 20,
+                    ),
+                  ),
+                  Text(
+                    'تأكد من صحة بياناتك لتأكيد الطلب',
+                    style: TextStyle(
+                      color: Colors.grey,
+                      fontSize: 12,
+                      fontWeight: FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
           content: SingleChildScrollView(
-            child: ListBody(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                const SizedBox(height: 8),
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(labelText: 'الاسم'),
+                  decoration: customInputDecoration(
+                    label: 'الاسم الكامل',
+                    hint: 'أدخل اسمك الكريم',
+                    icon: Icons.person_outline_rounded,
+                  ),
                 ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: phoneController,
-                  decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+                  keyboardType: TextInputType.phone,
+                  maxLength: 11,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(11),
+                  ],
+                  decoration: customInputDecoration(
+                    label: 'رقم الهاتف',
+                    hint: '01xxxxxxxxx',
+                    icon: Icons.phone_android_rounded,
+                  ),
                 ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: addressController,
-                  decoration: const InputDecoration(
-                    labelText: 'العنوان بالتفصيل',
+                  decoration: customInputDecoration(
+                    label: 'العنوان بالتفصيل',
+                    hint: 'الشارع / رقم العمارة / الدور / الشقة',
+                    icon: Icons.location_on_outlined,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 TextField(
                   controller: notesController,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظات',
-                    hintText: 'اكتب أي ملاحظات تريد إضافتها للطلب',
+                  maxLines: 2,
+                  decoration: customInputDecoration(
+                    label: 'ملاحظات إضافية (اختياري)',
+                    hint: 'أي تعليمات خاصة بالطلب للطيار',
+                    icon: Icons.note_alt_outlined,
                   ),
-                  maxLines: 3,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 16),
                 ValueListenableBuilder<bool>(
                   valueListenable: saveDetails,
                   builder: (context, isChecked, child) {
-                    return Row(
-                      children: [
-                        Checkbox(
-                          value: isChecked,
-                          onChanged: (bool? value) async {
-                            await prefs.setBool('save_details', value ?? false);
-                            saveDetails.value = value ?? false;
-                          },
+                    return InkWell(
+                      onTap: () async {
+                        final newValue = !isChecked;
+                        await prefs.setBool('save_details', newValue);
+                        saveDetails.value = newValue;
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
                         ),
-                        const Text('حفظ البيانات في كل طلب؟'),
-                      ],
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Checkbox(
+                              activeColor: BngezTheme.accentOrange,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              value: isChecked,
+                              onChanged: (bool? value) async {
+                                await prefs.setBool(
+                                  'save_details',
+                                  value ?? false,
+                                );
+                                saveDetails.value = value ?? false;
+                              },
+                            ),
+                            const Expanded(
+                              child: Text(
+                                'حفظ البيانات للطلبات القادمة',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: BngezTheme.primaryNavy,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     );
                   },
                 ),
               ],
             ),
           ),
+          actionsPadding: const EdgeInsets.only(
+            left: 20,
+            right: 20,
+            bottom: 20,
+            top: 10,
+          ),
           actions: <Widget>[
-            TextButton(
-              child: const Text('إلغاء'),
-              onPressed: () => Navigator.pop(context, null),
-            ),
-            ElevatedButton(
-              child: const Text('تأكيد'),
-              onPressed: () {
-                if (nameController.text.isNotEmpty &&
-                    phoneController.text.isNotEmpty &&
-                    addressController.text.isNotEmpty &&
-                    location != null) {
-                  Navigator.pop(context, {
-                    'name': nameController.text,
-                    'phone': phoneController.text,
-                    'address': addressController.text,
-                    'location': location,
-                    'saveData': saveDetails.value,
-                    'notes': notesController.text.trim(),
-                  });
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('الرجاء ملء جميع البيانات')),
-                  );
-                }
-              },
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: Colors.grey.shade300),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      'إلغاء',
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(context, null),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: BngezTheme.accentOrange,
+                      elevation: 2,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.check_circle_outline,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          'تأكيد',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                    onPressed: () {
+                      final phone = phoneController.text.trim();
+                      final bool isPhoneValid = RegExp(
+                        r'^01[0-9]{9}$',
+                      ).hasMatch(phone);
+
+                      if (!isPhoneValid) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'رقم الهاتف غير صحيح! يجب أن يبدأ بـ 01 ويتكون من 11 رقم.',
+                            ),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                        return;
+                      }
+
+                      if (nameController.text.trim().isNotEmpty &&
+                          addressController.text.trim().isNotEmpty &&
+                          location != null) {
+                        Navigator.pop(context, {
+                          'name': nameController.text.trim(),
+                          'phone': phone,
+                          'address': addressController.text.trim(),
+                          'location': location,
+                          'saveData': saveDetails.value,
+                          'notes': notesController.text.trim(),
+                        });
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('الرجاء ملء جميع البيانات المطلوبة'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ],
             ),
           ],
         );
@@ -646,45 +945,39 @@ class _CartPageState extends State<CartPage> {
     );
   }
 
-  // في ملف CartPage.dart
-  // ... (كل الـ imports والـ classes والـ functions زي ما هي)
-
   @override
   Widget build(BuildContext context) {
     final cart = Provider.of<CartProvider>(context);
     return Scaffold(
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: Colors.transparent,
+        backgroundColor: const Color(0xFFFF6600),
         centerTitle: true,
         flexibleSpace: Container(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
-              colors: [Color(0xFFFF3B30)],
+              colors: [BngezTheme.primaryNavy, Color(0xFF1E293B)],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
             ),
           ),
         ),
-        title: Column(
+        title: const Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
+            Text(
               'كل اللي عايزه يوصلك',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
-                fontSize: 25,
-                color: Color.fromARGB(255, 239, 240, 241),
+                fontSize: 22,
+                color: Colors.white,
               ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(
-              Icons.delete,
-              color: Color.fromARGB(255, 247, 244, 244),
-            ),
+            icon: const Icon(Icons.delete, color: Colors.white),
             tooltip: 'مسح السلة',
             onPressed: () async {
               final confirm = await showDialog<bool>(
@@ -709,10 +1002,7 @@ class _CartPageState extends State<CartPage> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.red,
                       ),
-                      icon: const Icon(
-                        Icons.delete,
-                        color: Color.fromARGB(255, 250, 250, 250),
-                      ),
+                      icon: const Icon(Icons.delete, color: Colors.white),
                       label: const Text('مسح'),
                       onPressed: () => Navigator.pop(context, true),
                     ),
@@ -721,428 +1011,719 @@ class _CartPageState extends State<CartPage> {
               );
 
               if (confirm == true) {
-                final cart = Provider.of<CartProvider>(context, listen: false);
-                cart.clearCart();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Row(
-                      children: [
-                        Icon(Icons.delete, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text('تم مسح السلة بالكامل'),
-                      ],
-                    ),
-                    backgroundColor: Colors.red,
-                  ),
+                final cartProvider = Provider.of<CartProvider>(
+                  context,
+                  listen: false,
                 );
+                cartProvider.clearCart();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Row(
+                        children: [
+                          Icon(Icons.delete, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text('تم مسح السلة بالكامل'),
+                        ],
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
               }
             },
           ),
         ],
       ),
-
       extendBodyBehindAppBar: true,
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [
-              Color.fromARGB(255, 245, 69, 0), // برتقالي غامق
-              Colors.white, // أبيض
-            ],
+            colors: [BngezTheme.primaryNavy, BngezTheme.backgroundLight],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
+            stops: [0.0, 0.3],
           ),
         ),
         child: SafeArea(
           child: cart.items.isEmpty
-              ? const Center(
-                  child: Text(
-                    'السلة فارغة. أضف بعض المنتجات!',
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ? Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.shopping_cart_outlined,
+                          size: 80,
+                          color: Colors.white70,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'السلة فارغة. أضف بعض المنتجات!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: BngezTheme.accentOrange,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 14,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(30),
+                            ),
+                            elevation: 5,
+                          ),
+                          icon: const Icon(Icons.add_shopping_cart, size: 22),
+                          label: const Text(
+                            'إضافة أصناف جديدة للمحل',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 )
-              : Column(
-                  children: [
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: cart.items.length,
-                        itemBuilder: (context, index) {
-                          final item = cart.items.values.toList()[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            elevation: 4,
-                            child: ListTile(
-                              leading: GestureDetector(
-                                // ⬅️ إضافة الـ GestureDetector
-                                onTap: () {
-                                  _showZoomableImage(context, item.imageUrl);
-                                },
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: item.imageUrl.isNotEmpty
-                                      ? Image.network(
-                                          item.imageUrl,
-                                          width: 50,
-                                          height: 50,
-                                          fit: BoxFit.cover,
-                                          // 💡 إضافة Hero tag عشان الـAnimation يبقى شكله حلو
-                                          // الـtag لازم يكون فريد، عشان كدة استخدمنا رابط الصورة
-                                          // ولو الصورة مش موجودة، مش هنحط الـHero
-                                          loadingBuilder: (context, child, loadingProgress) {
-                                            if (loadingProgress == null) {
-                                              return Hero(
-                                                tag: item
-                                                    .imageUrl, // الـTag الفريد
-                                                child: child,
-                                              );
-                                            }
-                                            return SizedBox(
-                                              width: 50,
-                                              height: 50,
-                                              child: Center(
-                                                child: CircularProgressIndicator(
-                                                  value:
-                                                      loadingProgress
-                                                              .expectedTotalBytes !=
-                                                          null
-                                                      ? loadingProgress
-                                                                .cumulativeBytesLoaded /
-                                                            loadingProgress
-                                                                .expectedTotalBytes!
-                                                      : null,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        )
-                                      : Container(
-                                          width: 50,
-                                          height: 50,
-                                          color: Colors.grey[200],
-                                          child: const Icon(
-                                            Icons.fastfood,
-                                            color: Colors.grey,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                              title: Text(
-                                item.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (item.size != null &&
-                                      item.size!.isNotEmpty)
-                                    Text(
-                                      "الحجم: ${item.size}",
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.red,
-                                      ),
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 800),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 16),
+                                child: ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.pop(context);
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: BngezTheme.accentOrange,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                      horizontal: 16,
                                     ),
-                                  if (item.addons != null &&
-                                      item.addons!.isNotEmpty)
-                                    Text(
-                                      "إضافات: ${item.addons!.map((a) => a['name']).join(', ')}",
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color.fromARGB(255, 221, 7, 7),
-                                      ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    "السعر: ${item.price.toStringAsFixed(2)} × ${item.quantity} = ${(item.price * item.quantity).toStringAsFixed(2)} جنيه",
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                    elevation: 3,
                                   ),
-                                ],
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.remove_circle,
-                                      color: Colors.red,
-                                    ),
-                                    onPressed: () => cart.updateQuantity(
-                                      item.uniqueId,
-                                      item.quantity - 1,
-                                    ),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                    size: 22,
                                   ),
-                                  Text(
-                                    '${item.quantity}',
-                                    style: const TextStyle(
+                                  label: const Text(
+                                    'إضافة أصناف أخرى من المحل',
+                                    style: TextStyle(
+                                      fontSize: 16,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.add_circle,
-                                      color: Colors.green,
-                                    ),
-                                    onPressed: () => cart.updateQuantity(
-                                      item.uniqueId,
-                                      item.quantity + 1,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                              ListView.builder(
+                                physics: const NeverScrollableScrollPhysics(),
+                                shrinkWrap: true,
+                                itemCount: cart.items.length,
+                                itemBuilder: (context, index) {
+                                  final item = cart.items.values
+                                      .toList()[index];
+                                  return Card(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(15),
+                                    ),
+                                    elevation: 4,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(8.0),
+                                      child: ListTile(
+                                        leading: GestureDetector(
+                                          onTap: () {
+                                            _showZoomableImage(
+                                              context,
+                                              item.imageUrl,
+                                            );
+                                          },
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            child: item.imageUrl.isNotEmpty
+                                                ? Image.network(
+                                                    item.imageUrl,
+                                                    width: 50,
+                                                    height: 50,
+                                                    fit: BoxFit.cover,
+                                                    loadingBuilder:
+                                                        (
+                                                          context,
+                                                          child,
+                                                          loadingProgress,
+                                                        ) {
+                                                          if (loadingProgress ==
+                                                              null) {
+                                                            return Hero(
+                                                              tag:
+                                                                  item.imageUrl,
+                                                              child: child,
+                                                            );
+                                                          }
+                                                          return SizedBox(
+                                                            width: 50,
+                                                            height: 50,
+                                                            child: Center(
+                                                              child: CircularProgressIndicator(
+                                                                color: BngezTheme
+                                                                    .accentOrange,
+                                                                value:
+                                                                    loadingProgress
+                                                                            .expectedTotalBytes !=
+                                                                        null
+                                                                    ? loadingProgress
+                                                                              .cumulativeBytesLoaded /
+                                                                          loadingProgress
+                                                                              .expectedTotalBytes!
+                                                                    : null,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        },
+                                                  )
+                                                : Container(
+                                                    width: 50,
+                                                    height: 50,
+                                                    color: Colors.grey[200],
+                                                    child: const Icon(
+                                                      Icons.fastfood,
+                                                      color: Colors.grey,
+                                                    ),
+                                                  ),
+                                          ),
+                                        ),
+                                        title: Text(
+                                          item.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        subtitle: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            if (item.size != null &&
+                                                item.size!.isNotEmpty)
+                                              Text(
+                                                "الحجم: ${item.size}",
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color:
+                                                      BngezTheme.accentOrange,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            if (item.addons != null &&
+                                                item.addons!.isNotEmpty)
+                                              Text(
+                                                "إضافات: ${item.addons!.map((a) => a['name']).join(', ')}",
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: Colors.grey,
+                                                ),
+                                              ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              "السعر: ${item.price.toStringAsFixed(2)} × ${item.quantity} = ${(item.price * item.quantity).toStringAsFixed(2)} جنيه",
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.remove_circle,
+                                                color: Colors.red,
+                                              ),
+                                              onPressed: () async {
+                                                if (item.quantity == 1) {
+                                                  final confirmDelete = await showDialog<bool>(
+                                                    context: context,
+                                                    builder: (ctx) => AlertDialog(
+                                                      shape: RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              16,
+                                                            ),
+                                                      ),
+                                                      title: const Text(
+                                                        'حذف الصنف',
+                                                        style: TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          color: BngezTheme
+                                                              .primaryNavy,
+                                                        ),
+                                                      ),
+                                                      content: Text(
+                                                        'هل أنت متأكد من إزالة "${item.name}" من السلة؟',
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                ctx,
+                                                                false,
+                                                              ),
+                                                          child: const Text(
+                                                            'إلغاء',
+                                                            style: TextStyle(
+                                                              color:
+                                                                  Colors.grey,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        ElevatedButton(
+                                                          style:
+                                                              ElevatedButton.styleFrom(
+                                                                backgroundColor:
+                                                                    Colors.red,
+                                                              ),
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                ctx,
+                                                                true,
+                                                              ),
+                                                          child: const Text(
+                                                            'حذف',
+                                                            style: TextStyle(
+                                                              color:
+                                                                  Colors.white,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  );
 
-                    _buildTotalsCard(context, cart),
-                  ],
+                                                  if (confirmDelete == true) {
+                                                    cart.updateQuantity(
+                                                      item.uniqueId,
+                                                      0,
+                                                    );
+                                                  }
+                                                } else {
+                                                  cart.updateQuantity(
+                                                    item.uniqueId,
+                                                    item.quantity - 1,
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                            Text(
+                                              '${item.quantity}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.add_circle,
+                                                color: BngezTheme.accentOrange,
+                                              ),
+                                              onPressed: () =>
+                                                  cart.updateQuantity(
+                                                    item.uniqueId,
+                                                    item.quantity + 1,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              _buildTotalsCard(context, cart),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
         ),
       ),
     );
   }
 
-  // 📌 الكود الجديد اللي هيضاف في CartPage.dart
-  // ✨  نفس الكود اللي في الإجابة اللي فاتت
   Widget _buildTotalsCard(BuildContext context, CartProvider cart) {
-    return ValueListenableBuilder<latlong.LatLng?>(
-      valueListenable: selectedLocation,
-      builder: (context, location, child) {
-        return Card(
-          margin: const EdgeInsets.all(16.0),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          elevation: 8,
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      elevation: 8,
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'إجمالي المنتجات',
-                      style: TextStyle(fontSize: 16),
-                    ),
-                    Text(
-                      '${cart.totalAmount.toStringAsFixed(2)} جنيه',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                const Text('إجمالي المنتجات', style: TextStyle(fontSize: 16)),
+                Text(
+                  '${cart.totalAmount.toStringAsFixed(2)} جنيه',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _isLoadingDeliveryFee
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Center(
+                      child: CircularProgressIndicator(
+                        color: BngezTheme.accentOrange,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                FutureBuilder<double?>(
-                  future: _calculateDeliveryFee(location),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    if (snapshot.hasError || snapshot.data == null) {
-                      return const Text(
-                        'تعذر حساب رسوم التوصيل. تحقق من الشبكة والموقع.',
-                        style: TextStyle(color: Colors.red),
-                      );
-                    }
-
-                    final deliveryFee = snapshot.data!;
-                    double pointsDiscountUI = 0;
-
-                    if (usePoints && clientPoints > 0) {
-                      pointsDiscountUI = clientPoints.toDouble();
-                      if (pointsDiscountUI > cart.totalAmount) {
-                        pointsDiscountUI = cart
-                            .totalAmount; // ما تخليش الخصم أكبر من إجمالي السلة
-                      }
-                    }
-
-                    final finalTotal =
-                        cart.totalAmount -
-                        pointsDiscountUI -
-                        couponDiscount +
-                        deliveryFee;
-
-                    return Column(
-                      children: [
+                  )
+                : Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'رسوم التوصيل',
+                            style: TextStyle(fontSize: 16),
+                          ),
+                          Text(
+                            '${(_deliveryFee ?? 20.0).toStringAsFixed(2)} جنيه',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: BngezTheme.accentOrange,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (usePoints && clientPoints > 0) ...[
+                        const SizedBox(height: 10),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text(
-                              'رسوم التوصيل',
+                              'خصم النقاط',
                               style: TextStyle(fontSize: 16),
                             ),
-                            if (pointsDiscountUI > 0) ...[
-                              const SizedBox(height: 10),
+                            Text(
+                              '-${(clientPoints > cart.totalAmount ? cart.totalAmount : clientPoints.toDouble()).toStringAsFixed(0)} جنيه',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      const Divider(height: 20),
+                      Builder(
+                        builder: (context) {
+                          double pointsDiscountUI = 0;
+                          if (usePoints && clientPoints > 0) {
+                            pointsDiscountUI = clientPoints.toDouble();
+                            if (pointsDiscountUI > cart.totalAmount) {
+                              pointsDiscountUI = cart.totalAmount;
+                            }
+                          }
+                          final finalTotal =
+                              cart.totalAmount -
+                              pointsDiscountUI -
+                              couponDiscount +
+                              (_deliveryFee ?? 20.0);
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
-                                    'خصم النقاط',
-                                    style: TextStyle(fontSize: 16),
+                                    'الإجمالي النهائي',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: BngezTheme.primaryNavy,
+                                    ),
                                   ),
                                   Text(
-                                    '-${pointsDiscountUI.toStringAsFixed(0)} جنيه',
+                                    '${finalTotal.toStringAsFixed(2)} جنيه',
                                     style: const TextStyle(
-                                      fontSize: 16,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.bold,
-                                      color: Colors.red,
+                                      color: Colors.green,
                                     ),
                                   ),
                                 ],
                               ),
+                              if (pointsDiscountUI > 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    'وفّرت ${pointsDiscountUI.toStringAsFixed(0)} جنيه بنقاطك 🎉',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.green,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
                             ],
-
-                            Text(
-                              '${deliveryFee.toStringAsFixed(2)} جنيه',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.orange,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 20),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'الإجمالي النهائي',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '${finalTotal.toStringAsFixed(2)} جنيه',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.green,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (pointsDiscountUI > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              'وفّرت ${pointsDiscountUI.toStringAsFixed(0)} جنيه بنقاطك 🎉',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.green,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-
-                if (clientPoints > 0)
-                  Row(
-                    children: [
-                      Checkbox(
-                        value: usePoints,
-                        onChanged: (val) {
-                          setState(() {
-                            usePoints = val ?? false;
-                          });
+                          );
                         },
                       ),
-                      Text('استخدم نقاطي ($clientPoints نقطة)'),
                     ],
                   ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _couponController,
-                        decoration: InputDecoration(
-                          labelText: 'كود الخصم',
-                          prefixIcon: const Icon(Icons.card_giftcard),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          filled: true,
-                          fillColor: const Color(0xFFE8F5E9),
-                        ),
+            const SizedBox(height: 20),
+            if (clientPoints > 0)
+              Row(
+                children: [
+                  Checkbox(
+                    activeColor: BngezTheme.accentOrange,
+                    value: usePoints,
+                    onChanged: (val) {
+                      setState(() {
+                        usePoints = val ?? false;
+                      });
+                    },
+                  ),
+                  Text('استخدم نقاطي ($clientPoints نقطة)'),
+                ],
+              ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _couponController,
+                    decoration: InputDecoration(
+                      labelText: 'كود الخصم',
+                      prefixIcon: const Icon(
+                        Icons.card_giftcard,
+                        color: BngezTheme.accentOrange,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      height: 56,
-                      child: ElevatedButton(
-                        onPressed: _applyCoupon,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.orange[700],
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text(
-                          'تطبيق ',
-                          style: TextStyle(color: Colors.white),
-                        ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
+                      filled: true,
+                      fillColor: const Color(0xFFF1F5F9),
                     ),
-                  ],
+                  ),
                 ),
-
-                const SizedBox(height: 10),
-                if (couponApplied)
-                  Text(
-                    'تم تطبيق الكوبون! خصم $couponDiscount جنيه',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.green,
-                      fontWeight: FontWeight.bold,
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 56,
+                  child: ElevatedButton(
+                    onPressed: _applyCoupon,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: BngezTheme.accentOrange,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ),
-
-                const SizedBox(height: 20),
-
-                ElevatedButton(
-                  onPressed: () => _sendOrder(context, cart),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
+                    child: const Text(
+                      'تطبيق',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  child: const Text(
-                    'إرسال الطلب',
-                    style: TextStyle(fontSize: 18, color: Colors.white),
                   ),
                 ),
               ],
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 10),
+            if (couponApplied)
+              Text(
+                'تم تطبيق الكوبون! خصم $couponDiscount جنيه',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.green,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            const SizedBox(height: 20),
+
+            const Text(
+              'طريقة الدفع',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: BngezTheme.primaryNavy,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Column(
+                children: [
+                  RadioListTile<String>(
+                    title: const Text(
+                      'كاش عند الاستلام',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text('الدفع نقدًا للطيار عند الاستلام'),
+                    value: 'cash',
+                    groupValue: paymentMethod,
+                    activeColor: BngezTheme.accentOrange,
+                    onChanged: (val) {
+                      setState(() {
+                        paymentMethod = val!;
+                      });
+                    },
+                  ),
+                  const Divider(height: 1),
+                  RadioListTile<String>(
+                    title: const Text(
+                      'محفظة إلكترونية / إنستا باي',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'التحويل مسبقًا من أي محفظة أو تطبيق إنستا باي',
+                    ),
+                    value: 'vodafone_cash',
+                    groupValue: paymentMethod,
+                    activeColor: BngezTheme.accentOrange,
+                    onChanged: (val) {
+                      setState(() {
+                        paymentMethod = val!;
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
+
+            if (paymentMethod == 'vodafone_cash') ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.phone_android, color: Colors.red),
+                        SizedBox(width: 8),
+                        Text(
+                          'يرجى تحويل المبلغ على الرقم التالي:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.red,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SelectableText(
+                          vodafoneCashNumber,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 20,
+                            color: Colors.black,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.copy,
+                            color: BngezTheme.accentOrange,
+                            size: 22,
+                          ),
+                          tooltip: 'نسخ الرقم',
+                          onPressed: () {
+                            Clipboard.setData(
+                              ClipboardData(text: vodafoneCashNumber),
+                            );
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('تم نسخ الرقم بنجاح'),
+                                  duration: Duration(seconds: 2),
+                                  backgroundColor: BngezTheme.primaryNavy,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: () => _sendOrder(context, cart),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: BngezTheme.primaryNavy,
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+              ),
+              child: const Text(
+                'إرسال الطلب',
+                style: TextStyle(
+                  fontSize: 18,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

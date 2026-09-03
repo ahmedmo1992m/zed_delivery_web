@@ -196,7 +196,7 @@ class _CompletedOrdersPageState extends State<CompletedOrdersPage> {
     String docId,
   ) {
     final bool isStoreOrder = data.containsKey('storeName');
-    final String orderType = isStoreOrder ? 'اوردر زد' : 'اوردر توصيل';
+    final String orderType = isStoreOrder ? 'اوردر بنجز' : 'اوردر توصيل';
     final String orderNumber = (data['orderNumber'] != null)
         ? data['orderNumber'].toString()
         : docId.substring(0, 5);
@@ -226,12 +226,12 @@ class _CompletedOrdersPageState extends State<CompletedOrdersPage> {
     detailsWidgets.add(_buildDetailRow('وقت التسليم', formattedDate));
 
     // ----------------------------------------------------
-    // حقول خاصة بأوردر زد (orders)
+    // حقول خاصة بأوردر بنجز (orders)
     if (isStoreOrder) {
       detailsWidgets.add(const Divider());
       detailsWidgets.add(
         const Text(
-          'بيانات أوردر زد :',
+          'بيانات أوردر بنجز :',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 16,
@@ -413,8 +413,8 @@ class _CompletedOrdersPageState extends State<CompletedOrdersPage> {
               Timestamp? deliveredAt = data['deliveredAt'] as Timestamp?;
 
               if (data.containsKey('storeName')) {
-                // أوردر زد
-                orderType = 'اوردر زد';
+                // أوردر بنجز
+                orderType = 'اوردر بنجز';
                 name = data['storeName']?.toString() ?? 'غير معروف';
                 price = (data['deliveryFee'] is num)
                     ? data['deliveryFee'].toDouble()

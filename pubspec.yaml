@@ -2,7 +2,7 @@ name: zed
 description: "زد دليفري تطبيق تسوق مطاعم وبقالة واكتر ."
 publish_to: 'none'
 
-version: 1.0.1+7
+version: 1.0.2+0
 
 environment:
   sdk: ^3.8.1
@@ -46,6 +46,20 @@ dependencies:
   photo_view: ^0.14.0 # تأكد من إصدار متوافق
   rxdart: ^0.27.7 
   logger: ^2.0.2
+  google_maps_flutter: ^2.6.0
+  flutter_google_places_sdk: ^0.3.2
+  flutter_tts: ^4.2.2
+  speech_to_text: ^7.3.0
+  cloud_functions: 5.6.2
+  device_info_plus: ^12.4.0
+  facebook_app_events: ^0.26.0
+  lottie: ^3.1.2  # ضيف السطر ده
+  record: ^6.2.0  # أو أحدث إصدار
+  in_app_update: ^4.2.3
+  excel: ^4.0.6 
+  file_picker: ^8.1.4
+  animated_text_kit: ^4.2.2
+  string_similarity: ^2.0.0
 dev_dependencies:
 
   flutter_test:
@@ -61,7 +75,9 @@ flutter:
     - assets/icon.png
     - assets/sounds/new_order_sound.mp3
     - assets/google_logo.png
-
+    - assets/logo.png
+    - assets/icon.jpg
+    - assets/searching.json
 
 flutter_icons:
   android: true

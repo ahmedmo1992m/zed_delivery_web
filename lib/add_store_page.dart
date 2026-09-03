@@ -1,16 +1,22 @@
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:convert';
-import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'dart:math';
+
+// 🎨 الألوان الموحدة لهوية بنجز بناءً على الشعار الرسمي الجديد
+class BngezTheme {
+  static const Color primaryNavy = Color(0xFF0F172A); // كحلي غامق
+  static const Color accentOrange = Color(0xFFFF6600); // برتقالي حيوي
+  static const Color backgroundLight = Color(0xFFF8FAFC); // خلفية فاتحة ونظيفة
+}
 
 // إحداثيات مركز مدينة المنصورة
 const double centerLat = 31.0409;
@@ -55,11 +61,11 @@ class AddStorePageState extends State<AddStorePage> {
   final phoneController = TextEditingController();
   final passwordController = TextEditingController();
 
-  File? _logoImage;
+  XFile? _logoXFile; // استخدام XFile لضمان التوافق التام مع الويب والموبايل
   String? _uploadedLogoUrl;
   LatLng? _selectedLocation;
   bool _isProcessing = false;
-  bool _isUploadingLogo = false; // هنستخدمها كـ Loading Indicator
+  bool _isUploadingLogo = false;
 
   @override
   void dispose() {
@@ -71,103 +77,83 @@ class AddStorePageState extends State<AddStorePage> {
     super.dispose();
   }
 
-  // ================== رفع اللوجو (التعديل الجديد) ==================
+  // ================== اختيار ورفع اللوجو ==================
   Future<void> _pickLogo() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
     if (pickedFile == null) return;
 
-    File compressedLogo = await _compressImage(File(pickedFile.path));
-
-    // 🟢 1. تحديث الـ State بالصورة الجديدة عشان تظهر في الـ Preview
     setState(() {
-      _logoImage = compressedLogo;
-      _uploadedLogoUrl = null; // بنصفر الـ URL لحد ما يتم الرفع بنجاح
+      _logoXFile = pickedFile;
+      _uploadedLogoUrl = null;
     });
 
-    // 🟢 2. استدعاء دالة الرفع مباشرة بعد اختيار الصورة
-    await _uploadLogo();
+    await _uploadLogo(pickedFile);
   }
 
-  Future<void> _uploadLogo() async {
-    if (_logoImage == null) return;
-
-    // 🟢 3. بنعمل تحديث للـ State عشان يظهر شريط التحميل (CircularProgressIndicator)
+  Future<void> _uploadLogo(XFile xFile) async {
     setState(() => _isUploadingLogo = true);
 
     try {
-      var request = http.MultipartRequest(
-        'POST',
+      final bytes = await xFile.readAsBytes();
+      final base64Str = base64Encode(bytes);
+      final fileName = 'logo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+      final response = await http.post(
         Uri.parse(ImageKitConfig.uploadUrl),
-      );
-      String basicAuth =
-          'Basic ${base64Encode(utf8.encode('${ImageKitConfig.privateKey}:'))}';
-      request.headers['Authorization'] = basicAuth;
-      request.fields['fileName'] =
-          'logo_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      request.fields['folder'] = ImageKitConfig.folder;
-      request.files.add(
-        await http.MultipartFile.fromPath('file', _logoImage!.path),
+        headers: {
+          'Authorization':
+              'Basic ${base64Encode(utf8.encode('${ImageKitConfig.privateKey}:'))}',
+        },
+        body: {
+          'file': base64Str,
+          'fileName': fileName,
+          'folder': ImageKitConfig.folder,
+        },
       );
 
-      var response = await request.send();
-      var responseData = await response.stream.bytesToString();
-      final data = json.decode(responseData);
+      final data = json.decode(response.body);
 
       if (response.statusCode == 200) {
         setState(() => _uploadedLogoUrl = data['url']);
+        if (!mounted) return;
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('✅ تم رفع اللوجو بنجاح!')));
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ فشل رفع الصورة: $responseData')),
+          SnackBar(content: Text('❌ فشل رفع الصورة: ${response.body}')),
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('❌ حدث خطأ أثناء رفع الصورة: $e')));
     } finally {
-      // 🟢 4. بنوقف شريط التحميل في كل الأحوال
       setState(() => _isUploadingLogo = false);
     }
   }
 
-  Future<File> _compressImage(File file) async {
-    final filePath = file.absolute.path;
-    final lastIndex = filePath.lastIndexOf(RegExp(r'.jp'));
-    final splitted = filePath.substring(0, lastIndex);
-    final outPath = "${splitted}_out${filePath.substring(lastIndex)}";
-    final result = await FlutterImageCompress.compressAndGetFile(
-      file.absolute.path,
-      outPath,
-      quality: 70,
-      rotate: 0,
-      keepExif: false,
-    );
-
-    if (result != null) {
-      return File(result.path);
-    } else {
-      return file;
-    }
-  }
-
-  // ================== تحديد الموقع (مُعدَّل) ==================
+  // ================== تحديد الموقع ==================
   Future<void> _pickLocation() async {
     setState(() => _isProcessing = true);
     LocationPermission permission = await Geolocator.requestPermission();
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
       setState(() => _isProcessing = false);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم رفض صلاحية الوصول للموقع.')),
       );
       return;
     }
 
-    LatLng tempLocation = LatLng(centerLat, centerLng);
+    LatLng tempLocation = const LatLng(centerLat, centerLng);
     try {
       Position? pos = await Geolocator.getLastKnownPosition();
       pos ??= await Geolocator.getCurrentPosition(
@@ -179,7 +165,7 @@ class AddStorePageState extends State<AddStorePage> {
     } catch (_) {}
     setState(() => _isProcessing = false);
 
-    // استقبال القيمة اللي هترجع من الـ Dialog
+    if (!mounted) return;
     final selectedPoint = await showDialog<LatLng>(
       context: context,
       builder: (context) {
@@ -187,7 +173,10 @@ class AddStorePageState extends State<AddStorePage> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text('تحديد موقع المحل'),
+              title: const Text(
+                'تحديد موقع المحل',
+                style: TextStyle(color: BngezTheme.primaryNavy),
+              ),
               content: SingleChildScrollView(
                 child: SizedBox(
                   width: double.maxFinite,
@@ -197,7 +186,6 @@ class AddStorePageState extends State<AddStorePage> {
                       initialCenter: _selectedLocation ?? tempLocation,
                       initialZoom: 13.0,
                       onTap: (tapPosition, point) {
-                        // 🟢 تم إلغاء كل فحص المسافة، نحدّد النقطة على طول
                         setDialogState(() => selectedPoint = point);
                       },
                     ),
@@ -216,7 +204,7 @@ class AddStorePageState extends State<AddStorePage> {
                               height: 40,
                               child: const Icon(
                                 Icons.location_pin,
-                                color: Colors.red,
+                                color: BngezTheme.accentOrange,
                                 size: 40,
                               ),
                             ),
@@ -230,13 +218,15 @@ class AddStorePageState extends State<AddStorePage> {
                 TextButton(
                   onPressed: () {
                     if (selectedPoint != null) {
-                      // 🟢 بيخرج من الـ Dialog ويرجع النقطة اللي تم اختيارها
                       Navigator.pop(context, selectedPoint);
                     } else {
                       Navigator.pop(context);
                     }
                   },
-                  child: const Text('تأكيد'),
+                  child: const Text(
+                    'تأكيد',
+                    style: TextStyle(color: BngezTheme.accentOrange),
+                  ),
                 ),
               ],
             );
@@ -245,7 +235,6 @@ class AddStorePageState extends State<AddStorePage> {
       },
     );
 
-    // 🟢 بيحدث الـ State لما النقطة بترجع من الـ Dialog
     if (selectedPoint != null) {
       setState(() {
         _selectedLocation = selectedPoint;
@@ -277,7 +266,6 @@ class AddStorePageState extends State<AddStorePage> {
       );
       return;
     }
-    // 🔴 الشرط الجديد: لازم يكون فيه رابط للوجو تم رفعه
     if (_uploadedLogoUrl == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -290,7 +278,6 @@ class AddStorePageState extends State<AddStorePage> {
     setState(() => _isProcessing = true);
 
     try {
-      // هنا بنفحص إذا كان رقم التليفون موجود قبل كده
       final existingPhone = await FirebaseFirestore.instance
           .collection('stores')
           .where('phone', isEqualTo: phone)
@@ -305,7 +292,6 @@ class AddStorePageState extends State<AddStorePage> {
         return;
       }
 
-      // لو الرقم مش موجود، نكمل عملية إنشاء الحساب
       await FirebaseFirestore.instance.collection('stores').add({
         'storeName': storeName,
         'address': address,
@@ -325,26 +311,26 @@ class AddStorePageState extends State<AddStorePage> {
         'createdAt': FieldValue.serverTimestamp(),
       });
 
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('✅ تم إضافة المحل بنجاح! جاهز لإضافة محل جديد.'),
         ),
       );
 
-      // تنظيف الـ Text Fields والـ State عشان إضافة محل تاني
       storeNameController.clear();
       addressController.clear();
       storeRegionController.clear();
       phoneController.clear();
       passwordController.clear();
 
-      // تنظيف حالة الصورة والموقع
       setState(() {
-        _logoImage = null;
+        _logoXFile = null;
         _uploadedLogoUrl = null;
         _selectedLocation = null;
       });
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('❌ حدث خطأ أثناء إنشاء الحساب: $e')),
       );
@@ -353,7 +339,6 @@ class AddStorePageState extends State<AddStorePage> {
     }
   }
 
-  // 🟢 تعديل الـ Widget عشان يستخدم تصميم الـ Card القديم (عشان تبقى حقول موحدة)
   Widget _buildTextField(
     TextEditingController controller,
     String label,
@@ -361,6 +346,7 @@ class AddStorePageState extends State<AddStorePage> {
     bool obscureText = false,
   }) {
     return Card(
+      elevation: 2,
       margin: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
@@ -371,7 +357,11 @@ class AddStorePageState extends State<AddStorePage> {
           decoration: InputDecoration(
             border: InputBorder.none,
             labelText: label,
-            prefixIcon: Icon(icon, color: Colors.indigo),
+            prefixIcon: Icon(icon, color: BngezTheme.primaryNavy),
+            labelStyle: const TextStyle(color: Colors.grey),
+            focusedBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: BngezTheme.accentOrange),
+            ),
           ),
         ),
       ),
@@ -381,29 +371,30 @@ class AddStorePageState extends State<AddStorePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // 🔴 الخلفية متدرجة من الأحمر للأبيض
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Color(0xFFE57373), // لون أحمر فاتح (مثلاً)
-              Colors.white,
+              BngezTheme.primaryNavy, // كحلي غامق متناسق مع هوية بنجز
+              BngezTheme.backgroundLight,
             ],
-            stops: [0.0, 0.4], // التدرج يبدأ من الأحمر وينتهي للأبيض عند 40%
+            stops: [0.0, 0.3],
           ),
         ),
         child: Column(
           children: [
-            // 🔴 الـ AppBar بقى جزء من الـ Body عشان نطبق التدرج
             SafeArea(
               child: SizedBox(
                 height: kToolbarHeight,
                 child: AppBar(
                   title: const Text(
                     'إنشاء محل جديد',
-                    style: TextStyle(color: Colors.white),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   backgroundColor: Colors.transparent,
                   elevation: 0,
@@ -412,7 +403,6 @@ class AddStorePageState extends State<AddStorePage> {
                 ),
               ),
             ),
-
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
@@ -454,8 +444,9 @@ class AddStorePageState extends State<AddStorePage> {
                       ),
                       const SizedBox(height: 10),
 
-                      // 🖼️ حقل لوجو المحل بالشكل الجديد (المعدل)
+                      // 🖼️ حقل لوجو المحل
                       Card(
+                        elevation: 2,
                         margin: const EdgeInsets.symmetric(vertical: 6),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -463,7 +454,6 @@ class AddStorePageState extends State<AddStorePage> {
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Column(
-                            // ⬅️ هذا الـ Column الرئيسي بتاع الـ Card
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
@@ -471,28 +461,46 @@ class AddStorePageState extends State<AddStorePage> {
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
+                                  color: BngezTheme.primaryNavy,
                                 ),
                               ),
                               const Divider(),
-
-                              // 📌 عرض الصورة اللي تم اختيارها
-                              if (_logoImage != null)
+                              if (_logoXFile != null)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 8.0),
                                   child: Row(
                                     children: [
                                       ClipRRect(
                                         borderRadius: BorderRadius.circular(8),
-                                        child: Image.file(
-                                          _logoImage!,
-                                          fit: BoxFit.cover,
-                                          width: 80,
-                                          height: 80,
+                                        child: FutureBuilder<Uint8List>(
+                                          future: _logoXFile!.readAsBytes(),
+                                          builder: (context, snapshot) {
+                                            if (snapshot.connectionState ==
+                                                    ConnectionState.done &&
+                                                snapshot.hasData) {
+                                              return Image.memory(
+                                                snapshot.data!,
+                                                fit: BoxFit.cover,
+                                                width: 80,
+                                                height: 80,
+                                              );
+                                            }
+                                            return const SizedBox(
+                                              width: 80,
+                                              height: 80,
+                                              child: Center(
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      color: BngezTheme
+                                                          .accentOrange,
+                                                    ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
-                                        // 👈 استخدم Expanded عشان النص ياخد المساحة الباقية
                                         child: Text(
                                           _isUploadingLogo
                                               ? '⏳ جاري الرفع...'
@@ -501,7 +509,7 @@ class AddStorePageState extends State<AddStorePage> {
                                                     : '❌ فشل الرفع'),
                                           style: TextStyle(
                                             color: _isUploadingLogo
-                                                ? Colors.orange.shade700
+                                                ? BngezTheme.accentOrange
                                                 : (_uploadedLogoUrl != null
                                                       ? Colors.green
                                                       : Colors.red),
@@ -513,22 +521,31 @@ class AddStorePageState extends State<AddStorePage> {
                                     ],
                                   ),
                                 ),
-
-                              // 🟢 الجزء المُعدَّل: هنشيل زرار "رفع" وهنخلي زرار "اختيار اللوجو" هو الوحيد
                               Row(
                                 children: [
-                                  // زرار اختيار اللوجو
                                   OutlinedButton.icon(
-                                    onPressed:
-                                        _pickLogo, // 👈 لما يدوس عليه هيختار ويرفع فوراً
-                                    icon: const Icon(Icons.image),
+                                    onPressed: _pickLogo,
+                                    icon: const Icon(
+                                      Icons.image,
+                                      color: BngezTheme.primaryNavy,
+                                    ),
                                     label: Text(
                                       _isUploadingLogo
                                           ? 'جاري الرفع...'
                                           : 'اختيار اللوجو',
+                                      style: const TextStyle(
+                                        color: BngezTheme.primaryNavy,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: const BorderSide(
+                                        color: BngezTheme.primaryNavy,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
                                     ),
                                   ),
-                                  // 🔴 تم إزالة زرار الرفع هنا بالكامل 🔴
                                 ],
                               ),
                             ],
@@ -536,8 +553,9 @@ class AddStorePageState extends State<AddStorePage> {
                         ),
                       ),
 
-                      // 📍 حقل تحديد الموقع بالشكل الجديد
+                      // 📍 حقل تحديد الموقع
                       Card(
+                        elevation: 2,
                         margin: const EdgeInsets.symmetric(vertical: 6),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -552,6 +570,7 @@ class AddStorePageState extends State<AddStorePage> {
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
+                                  color: BngezTheme.primaryNavy,
                                 ),
                               ),
                               const Divider(),
@@ -579,11 +598,23 @@ class AddStorePageState extends State<AddStorePage> {
                                       _selectedLocation == null
                                           ? Icons.map_outlined
                                           : Icons.edit_location_alt,
+                                      color: BngezTheme.primaryNavy,
                                     ),
                                     label: Text(
                                       _selectedLocation == null
                                           ? 'تحديد'
                                           : 'تغيير',
+                                      style: const TextStyle(
+                                        color: BngezTheme.primaryNavy,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: const BorderSide(
+                                        color: BngezTheme.primaryNavy,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -595,27 +626,31 @@ class AddStorePageState extends State<AddStorePage> {
 
                       const SizedBox(height: 30),
                       _isProcessing
-                          ? const CircularProgressIndicator()
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                color: BngezTheme.accentOrange,
+                              ),
+                            )
                           : ElevatedButton(
                               onPressed: _createAccount,
                               style: ElevatedButton.styleFrom(
                                 minimumSize: const Size.fromHeight(50),
-                                backgroundColor: Colors.green.shade700,
+                                backgroundColor: BngezTheme.accentOrange,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(15),
                                 ),
                                 foregroundColor: Colors.white,
-                                elevation: 5,
+                                elevation: 3,
                               ),
                               child: const Text(
-                                ' إضافة المحل',
+                                'إضافة المحل',
                                 style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
-                      const SizedBox(height: 20),
                       const SizedBox(height: 20),
                     ],
                   ),

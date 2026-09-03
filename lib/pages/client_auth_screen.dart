@@ -1,3 +1,4 @@
+// ignore_for_file: use_build_context_synchronously
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -9,6 +10,17 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'marketplace_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+import 'dart:io';
+
+// 🎨 الألوان الموحدة لهوية بنجز بناءً على الشعار الجديد
+class BngezTheme {
+  static const Color primaryNavy = Color(0xFF0F172A); // كحلي غامق
+  static const Color accentOrange = Color(0xFFFF6600); // برتقالي حيوي
+  static const Color backgroundLight = Color(
+    0xFFFFFFFF,
+  ); // خلفية بيضاء صافية للاندماج مع اللوجو
+}
 
 class ClientAuthScreen extends StatefulWidget {
   const ClientAuthScreen({super.key});
@@ -19,6 +31,7 @@ class ClientAuthScreen extends StatefulWidget {
 
 class _LoginPageState extends State<ClientAuthScreen> {
   final _formKey = GlobalKey<FormState>();
+  bool _isLoading = false; // 🟢 متغير تتبع حالة التحميل
 
   void _showErrorToast(String message) {
     Fluttertoast.showToast(
@@ -34,27 +47,24 @@ class _LoginPageState extends State<ClientAuthScreen> {
     bool serviceEnabled;
     LocationPermission permission;
 
-    serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      _showErrorToast('❌ خدمة تحديد الموقع (GPS) غير مُفعّلة.');
-      return null;
-    }
-
-    permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        _showErrorToast('❌ تم رفض إذن الوصول للموقع.');
+    try {
+      serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
         return null;
       }
-    }
 
-    if (permission == LocationPermission.deniedForever) {
-      _showErrorToast('❌ تم رفض إذن الوصول للموقع بشكل دائم.');
-      return null;
-    }
+      permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          return null;
+        }
+      }
 
-    try {
+      if (permission == LocationPermission.deniedForever) {
+        return null;
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
@@ -62,7 +72,6 @@ class _LoginPageState extends State<ClientAuthScreen> {
       );
       return LatLng(position.latitude, position.longitude);
     } catch (e) {
-      _showErrorToast('⚠️ لا يمكن تحديد موقعك.');
       return null;
     }
   }
@@ -76,21 +85,46 @@ class _LoginPageState extends State<ClientAuthScreen> {
     return true;
   }
 
+  Future<String> getDeviceId() async {
+    // 🌐 حل المشكلة الأساسية: التحقق من الويب أولاً لمنع انهيار البرنامج بسبب dart:io
+    if (kIsWeb) {
+      return "web_browser_device";
+    }
+
+    final deviceInfo = DeviceInfoPlugin();
+
+    if (Platform.isAndroid) {
+      final androidInfo = await deviceInfo.androidInfo;
+      return androidInfo.id;
+    } else if (Platform.isIOS) {
+      final iosInfo = await deviceInfo.iosInfo;
+      return iosInfo.identifierForVendor ?? "unknown_ios";
+    } else {
+      return "unknown_device";
+    }
+  }
+
   Future<void> _signInWithGoogle() async {
+    if (_isLoading) return; // منع الضغط المكرر
     if (!await _checkInternetConnection()) return;
+
+    setState(() {
+      _isLoading = true; // 🟢 بدء التحميل
+    });
 
     try {
       UserCredential userCredential;
 
       if (kIsWeb) {
-        // 🌐 ويب
         userCredential = await FirebaseAuth.instance.signInWithPopup(
           GoogleAuthProvider(),
         );
       } else {
-        // 📱 موبايل
         final googleUser = await GoogleSignIn().signIn();
-        if (googleUser == null) return;
+        if (googleUser == null) {
+          // إلغاء المستخدم لتسجيل الدخول
+          return;
+        }
 
         final googleAuth = await googleUser.authentication;
         final credential = GoogleAuthProvider.credential(
@@ -103,30 +137,80 @@ class _LoginPageState extends State<ClientAuthScreen> {
         );
       }
 
-      final userDoc = FirebaseFirestore.instance
+      final user = userCredential.user;
+      if (user == null) return;
+
+      final deviceId = await getDeviceId();
+
+      final blacklistCheck = await FirebaseFirestore.instance
+          .collection('blacklist')
+          .doc(deviceId)
+          .get();
+
+      final systemUserDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (blacklistCheck.exists ||
+          (systemUserDoc.exists &&
+              systemUserDoc.data()?['isBlocked'] == true)) {
+        await FirebaseAuth.instance.signOut();
+        _showErrorToast(
+          "عذراً، هذا الجهاز (أو الحساب) محظور نهائياً من استخدام بنجز 🚫",
+        );
+        return;
+      }
+
+      final clientDoc = FirebaseFirestore.instance
           .collection('clients')
-          .doc(userCredential.user!.uid);
+          .doc(user.uid);
+      final clientSnapshot = await clientDoc.get();
+      String clientName = user.displayName ?? 'مستخدم جديد';
 
-      final docSnapshot = await userDoc.get();
-
-      if (!docSnapshot.exists) {
-        await userDoc.set({
-          'email': userCredential.user!.email,
-          'name': userCredential.user!.displayName ?? 'مستخدم جديد',
+      if (!clientSnapshot.exists) {
+        await clientDoc.set({
+          'email': user.email,
+          'name': clientName,
           'points': 0,
           'createdAt': FieldValue.serverTimestamp(),
         });
+      } else {
+        clientName = clientSnapshot.data()?['name'] ?? clientName;
       }
+
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        "email": user.email,
+        "name": clientName,
+        "deviceId": deviceId,
+        "lastLogin": FieldValue.serverTimestamp(),
+        "isBlocked": false,
+      }, SetOptions(merge: true));
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('userType', 'client');
-      await prefs.setString('customer_id', userCredential.user!.uid);
+      await prefs.setString('customer_id', user.uid);
       await prefs.setBool('isLoggedIn', true);
 
+      await prefs.setString('chat_user_id', user.uid);
+      await prefs.setString('chat_user_name', clientName);
+      
       final location = await _getCurrentLocation();
       _navigateToHome(location);
     } catch (e) {
-      _showErrorToast('فشل تسجيل الدخول');
+      debugPrint("Login Error: $e");
+      // إذا قام المستخدم بإغلاق نافذة تسجيل الدخول المنبثقة على الويب، لا تظهر رسالة خطأ مزعجة
+      if (e.toString().contains('popup-closed-by-user') || e.toString().contains('cancelled')) {
+        return;
+      }
+      _showErrorToast('فشل تسجيل الدخول، تأكد من إعدادات المتصفح');
+    } finally {
+      // 🟢 إيقاف التحميل سواء عند النجاح أو الفشل أو الإلغاء
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -140,114 +224,97 @@ class _LoginPageState extends State<ClientAuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // ألوان الهوية
-    const Color brandRed = Color(0xFFFF3B30); // اللون الرئيسي
-    const Color brandRedLight = Color(0xFFFF6A5E); // درجة أفتح
+    final screenWidth = MediaQuery.of(context).size.width;
+    final logoSize = screenWidth * 0.50;
 
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            brandRed, // أعلى
-            brandRedLight, // منتصف
-            Colors.white, // أسفل
-          ],
-          stops: [0.0, 0.45, 1.0],
-        ),
-      ),
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text(
-            'تسجيل الدخول',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF4A0000), // تباين مناسب
-            ),
+    return Scaffold(
+      backgroundColor: BngezTheme.backgroundLight,
+      appBar: AppBar(
+        title: const Text(
+          'تسجيل الدخول',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: BngezTheme.primaryNavy,
           ),
-          centerTitle: true,
-          backgroundColor: Colors.transparent,
-          elevation: 0,
         ),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                children: [
-                  const SizedBox(height: 40),
-
-                  Column(
-                    children: const [
-                      Text(
-                        'أهلاً بك في زد',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          color: Color.fromARGB(255, 248, 246, 246),
-                        ),
-                      ),
-                      SizedBox(height: 6),
-                      Icon(
-                        Icons.emoji_emotions_rounded,
-                        color: Color.fromARGB(255, 241, 218, 5),
-                        size: 46,
-                      ),
-                    ],
+        centerTitle: true,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: BngezTheme.primaryNavy),
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const SizedBox(height: 10),
+                Image.asset(
+                  'assets/logo.png',
+                  width: logoSize,
+                  height: logoSize,
+                  fit: BoxFit.contain,
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  'بنجز .. طلباتك في الانجاز',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: BngezTheme.accentOrange,
                   ),
-
-                  const SizedBox(height: 30),
-                  const Text(
-                    'كل اللي عايزه يوصلك',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 18,
-                      color: Color.fromARGB(255, 12, 3, 3),
-                    ),
-                  ),
-
-                  const SizedBox(height: 60),
-
-                  Container(
-                    height: 65,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black12,
-                          blurRadius: 15,
-                          offset: Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: OutlinedButton.icon(
-                      onPressed: _signInWithGoogle,
-                      icon: Image.asset('assets/google_logo.png', height: 28),
-                      label: const Text(
-                        'اضغط هنا للدخول',
-                        style: TextStyle(
-                          fontSize: 18,
-                          color: brandRed, // لون مطابق للهوية
-                          fontWeight: FontWeight.bold,
-                        ),
+                ),
+                const SizedBox(height: 50),
+                SizedBox(
+                  width: double.infinity,
+                  height: 58,
+                  child: OutlinedButton(
+                    onPressed: _isLoading ? null : _signInWithGoogle,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      elevation: 2,
+                      shadowColor: Colors.black12,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        side: const BorderSide(color: Colors.white, width: 1.5),
+                      side: const BorderSide(
+                        color: BngezTheme.accentOrange,
+                        width: 1.5,
                       ),
                     ),
+                    child: _isLoading
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                BngezTheme.accentOrange,
+                              ),
+                            ),
+                          )
+                        : Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Image.asset('assets/google_logo.png', height: 26),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'اضغط هنا للدخول',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: BngezTheme.primaryNavy,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
                   ),
-
-                  const SizedBox(height: 10),
-                ],
-              ),
+                ),
+                const SizedBox(height: 10),
+              ],
             ),
           ),
         ),

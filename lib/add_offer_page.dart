@@ -12,16 +12,26 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart';
 
+// 💡 ألوان الهوية المستخرجة من اللوجو
+class AppColors {
+  static const Color primaryNavy = Color(
+    0xFF1B2230,
+  ); // الكحلي الداكن للوجو والنصوص
+  static const Color primaryOrange = Color(
+    0xFFFE6B00,
+  ); // البرتقالي المميز للعرض والـ Buttons
+  static const Color lightBg = Color(0xFFF8F9FA); // خلفية فاتحة هادئة
+}
+
 // 💡 نموذج بيانات مُعدَّل: ليناسب البيانات المجلوبة من Firestore
 class ItemModel {
   final String id;
   final String name;
   final List<String> sizes; // قائمة أسماء الأحجام فقط (عشان الـ UI)
-  // لو فيه إضافات (Addons) ممكن تضيفها هنا كمان
   const ItemModel(this.id, this.name, this.sizes);
 }
 
-// كلاس الإعدادات الخاصة برفع الصور (زي ما كانت)
+// كلاس الإعدادات الخاصة برفع الصور
 class ImageKitConfig {
   static const String publicKey = 'public_DdZaQNVPnIkcdTeeu+GlqFVn1hM=';
   static const String privateKey = 'private_XVb2nRDWt1k6eOf1UB306WjwIoY=';
@@ -58,16 +68,12 @@ class _AddOfferPageState extends State<AddOfferPage> {
   List<ItemModel> _availableItems = [];
   bool _isLoadingItems = true;
 
-  // 🆕 متغيرات الحالة الجديدة
-  String? _selectedOfferType;
-  final List<String> _offerTypes = [' خطأ     ', 'باقة بسعر ثابت', ' خطأ '];
+  // 🆕 تم تثبيت نوع العرض ليكون "باقة بسعر ثابت" فقط افتراضياً
+  final String _selectedOfferType = 'باقة بسعر ثابت';
 
-  // 🆕 متغيرات خاصة بالعروض
-  List<Map<String, dynamic>> _buyItems = [];
-  List<Map<String, dynamic>> _getFreeItems = [];
+  // 🆕 متغيرات خاصة بعرض باقة بسعر ثابت (تم جعل _bundleItems نهائية لتوافق التحذير)
   double? _fixedPrice;
-  List<Map<String, dynamic>> _bundleItems = [];
-  double? _percentageDiscount;
+  final List<Map<String, dynamic>> _bundleItems = [];
 
   // 📸 متغيرات رفع الصور
   File? _selectedImage;
@@ -77,7 +83,6 @@ class _AddOfferPageState extends State<AddOfferPage> {
   @override
   void initState() {
     super.initState();
-    // 🟢 أول حاجة بتتعمل: جلب أصناف المحل
     _fetchAvailableItems();
   }
 
@@ -99,26 +104,21 @@ class _AddOfferPageState extends State<AddOfferPage> {
 
     try {
       final snapshot = await FirebaseFirestore.instance
-          .collection('store_items') // ✅ تم تغيير الاسم هنا
+          .collection('store_items')
           .where('store_id', isEqualTo: widget.storeId)
-          .where(
-            'available',
-            isEqualTo: true,
-          ) // عشان منجيبش المنتجات الغير متاحة
+          .where('available', isEqualTo: true)
           .get();
 
       final List<ItemModel> fetchedItems = snapshot.docs.map((doc) {
         final data = doc.data();
-        final itemID = doc.id; // استخدام ID المستند كمعرف للمنتج
+        final itemID = doc.id;
 
-        // استخراج أسماء الأحجام فقط من Array of Maps
         final sizesList = data['sizes'] as List<dynamic>? ?? [];
         final itemSizes = sizesList
             .map((s) => s['name'].toString())
-            .where((name) => name.isNotEmpty) // فلترة الأسماء الفارغة
+            .where((name) => name.isNotEmpty)
             .toList();
 
-        // لو مفيش أحجام، بنحط حجم افتراضي عشان الـ Dropdown ميضربش
         if (itemSizes.isEmpty) {
           itemSizes.add('افتراضي');
         }
@@ -142,7 +142,6 @@ class _AddOfferPageState extends State<AddOfferPage> {
     }
   }
 
-  // الدوال المساعدة (بدون تغيير)
   Future<void> _pickDate({required bool isStart}) async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -173,7 +172,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
     if (picked != null) {
       setState(() {
         _selectedImage = File(picked.path);
-        _uploadedImageUrl = null; // إعادة تعيين الرابط قبل رفع جديد
+        _uploadedImageUrl = null;
       });
     }
   }
@@ -227,29 +226,12 @@ class _AddOfferPageState extends State<AddOfferPage> {
     }
   }
 
-  // دالة بناء الـ Payload النهائي (بدون تغيير)
   Map<String, dynamic> _buildOfferPayload() {
-    Map<String, dynamic> offerDetails = {};
-
-    if (_selectedOfferType == '   خطأ  ؟؟؟     ') {
-      offerDetails = {
-        'type_key': 'buy_get_free',
-        'buy': _buyItems,
-        'get_free': _getFreeItems,
-      };
-    } else if (_selectedOfferType == 'باقة بسعر ثابت') {
-      offerDetails = {
-        'type_key': 'fixed_price_bundle',
-        'price': _fixedPrice,
-        'bundle': _bundleItems,
-      };
-    } else if (_selectedOfferType == '  ؟؟؟ خطأ  ') {
-      offerDetails = {
-        'type_key': 'percentage_discount',
-        'percentage': _percentageDiscount,
-        'target': 'all',
-      };
-    }
+    Map<String, dynamic> offerDetails = {
+      'type_key': 'fixed_price_bundle',
+      'price': _fixedPrice,
+      'bundle': _bundleItems,
+    };
 
     return {
       'store_id': widget.storeId,
@@ -275,33 +257,12 @@ class _AddOfferPageState extends State<AddOfferPage> {
       return;
     }
 
-    // ⚠️ تأكد من إدخال البيانات الخاصة بنوع العرض المختار
-    if (_selectedOfferType == ' X     ' &&
-        (_buyItems.isEmpty || _getFreeItems.isEmpty)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            '❌ يجب إضافة منتجات للمشتريات ومنتجات مجانية في هذا العرض.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (_selectedOfferType == 'باقة بسعر ثابت' &&
-        (_fixedPrice == null || _bundleItems.isEmpty)) {
+    if (_fixedPrice == null || _bundleItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('❌ يجب تحديد سعر الباقة وإضافة محتوياتها.'),
         ),
       );
-      return;
-    }
-
-    if (_selectedOfferType == ' خطأ ' && _percentageDiscount == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('❌ يجب تحديد نسبة الخصم.')));
       return;
     }
 
@@ -325,22 +286,17 @@ class _AddOfferPageState extends State<AddOfferPage> {
     }
   }
 
-  // 🆕 دالة بناء صف اختيار صنف، حجم وكمية (تم تطويرها للاعتماد على _availableItems)
   Widget _buildItemSelectionRow({
     required String title,
-    required Map<String, dynamic> itemData, // البيانات الحالية للمنتج
+    required Map<String, dynamic> itemData,
     required ValueChanged<Map<String, dynamic>> onChanged,
     required VoidCallback onRemove,
   }) {
-    // ⚠️ البحث عن المنتج المُختار من القائمة المجلوبة
     final ItemModel selectedItemModel = _availableItems.firstWhere(
       (e) => e.id == itemData['item_id'],
       orElse: () => _availableItems.first,
     );
 
-    // لو مفيش منتجات، مش هنعرض حاجة
-
-    // عشان نضمن إن الـ size اللي في itemData موجود في الأحجام المتاحة للمنتج ده
     String? currentSize = selectedItemModel.sizes.contains(itemData['size'])
         ? itemData['size']
         : selectedItemModel.sizes.isNotEmpty
@@ -351,11 +307,14 @@ class _AddOfferPageState extends State<AddOfferPage> {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: title.contains('مجاني')
-          ? Colors.green.shade50
-          : Colors.blueGrey.shade50,
+      elevation: 0,
+      color: AppColors.lightBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: AppColors.primaryNavy.withValues(alpha: 0.1)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(8.0),
+        padding: const EdgeInsets.all(10.0),
         child: Column(
           children: [
             Row(
@@ -363,13 +322,13 @@ class _AddOfferPageState extends State<AddOfferPage> {
               children: [
                 Text(
                   title,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: Colors.blueGrey.shade700,
+                    color: AppColors.primaryNavy,
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, color: Colors.red),
+                  icon: const Icon(Icons.close, color: Colors.red, size: 20),
                   onPressed: onRemove,
                 ),
               ],
@@ -400,7 +359,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
                           'item_id': newItem.id,
                           'size': newItem.sizes.isNotEmpty
                               ? newItem.sizes.first
-                              : null, // اختر الحجم الأول كافتراضي
+                              : null,
                           'quantity': quantity,
                         });
                       }
@@ -463,190 +422,112 @@ class _AddOfferPageState extends State<AddOfferPage> {
     );
   }
 
-  // 🆕 بناء واجهة إدخال العروض حسب النوع (تم إضافة حماية للـ availableItems)
   Widget _buildOfferSpecificFields() {
-    if (_selectedOfferType == null) {
-      return const Center(child: Text('اختر نوع العرض أولاً لتحديد تفاصيله.'));
-    }
-
-    // ⚠️ حماية عشان لو مفيش أصناف مضافة
     if (_availableItems.isEmpty) {
       return const Center(
         child: Text('لا يوجد أصناف متاحة في المحل لتحديد العرض.'),
       );
     }
 
-    // تهيئة البيانات الافتراضية لأول صنف
     final Map<String, dynamic> defaultItemData = {
       'item_id': _availableItems.first.id,
       'size': _availableItems.first.sizes.first,
       'quantity': 1,
     };
 
-    if (_selectedOfferType == 'خطأ') {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '**المشتريات (Buy):**',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          const SizedBox(height: 8),
-          ..._buyItems.asMap().entries.map((entry) {
-            final index = entry.key;
-            final item = entry.value;
-
-            return _buildItemSelectionRow(
-              title: 'منتج مشتري #${index + 1}',
-              itemData: item,
-              onChanged: (newItemData) =>
-                  setState(() => _buyItems[index] = newItemData),
-              onRemove: () => setState(() => _buyItems.removeAt(index)),
-            );
-          }),
-          TextButton.icon(
-            onPressed: () {
-              setState(() {
-                _buyItems.add(defaultItemData);
-              });
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة منتج للمشتريات (Buy)'),
-          ),
-          const Divider(height: 24),
-
-          const Text(
-            '**المجاني (Get Free):**',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          const SizedBox(height: 8),
-          ..._getFreeItems.asMap().entries.map((entry) {
-            final index = entry.key;
-            final item = entry.value;
-            return _buildItemSelectionRow(
-              title: 'منتج مجاني #${index + 1}',
-              itemData: item,
-              onChanged: (newItemData) =>
-                  setState(() => _getFreeItems[index] = newItemData),
-              onRemove: () => setState(() => _getFreeItems.removeAt(index)),
-            );
-          }),
-          TextButton.icon(
-            onPressed: () {
-              setState(() {
-                _getFreeItems.add(defaultItemData);
-              });
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة منتج مجاني (Get Free)'),
-          ),
-        ],
-      );
-    } else if (_selectedOfferType == 'باقة بسعر ثابت') {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextFormField(
-            initialValue: _fixedPrice?.toString(),
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
-            ],
-            decoration: const InputDecoration(
-              labelText: 'السعر الثابت للباقة (جنيه)',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(8)),
-              ),
-              prefixIcon: Icon(Icons.money),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextFormField(
+          initialValue: _fixedPrice?.toString(),
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
+          ],
+          decoration: const InputDecoration(
+            labelText: 'السعر الثابت للباقة (جنيه)',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(8)),
             ),
-            onChanged: (v) => _fixedPrice = double.tryParse(v),
-            validator: (v) =>
-                (v == null || v.isEmpty || double.tryParse(v) == null)
-                ? 'ادخل سعر صحيح'
-                : null,
+            prefixIcon: Icon(Icons.money, color: AppColors.primaryOrange),
           ),
-          const SizedBox(height: 16),
-          const Text(
-            '📦 **محتويات الباقة (Bundle):**',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          onChanged: (v) => _fixedPrice = double.tryParse(v),
+          validator: (v) =>
+              (v == null || v.isEmpty || double.tryParse(v) == null)
+              ? 'ادخل سعر صحيح'
+              : null,
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'محتويات الباقة (Bundle):',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+            color: AppColors.primaryNavy,
           ),
-          const SizedBox(height: 8),
-          ..._bundleItems.asMap().entries.map((entry) {
-            final index = entry.key;
-            final item = entry.value;
-            return _buildItemSelectionRow(
-              title: 'منتج باقة #${index + 1}',
-              itemData: item,
-              onChanged: (newItemData) =>
-                  setState(() => _bundleItems[index] = newItemData),
-              onRemove: () => setState(() => _bundleItems.removeAt(index)),
-            );
-          }),
-          TextButton.icon(
-            onPressed: () {
-              setState(() {
-                _bundleItems.add(defaultItemData);
-              });
-            },
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة منتج للباقة'),
+        ),
+        const SizedBox(height: 8),
+        ..._bundleItems.asMap().entries.map((entry) {
+          final index = entry.key;
+          final item = entry.value;
+          return _buildItemSelectionRow(
+            title: 'منتج باقة #${index + 1}',
+            itemData: item,
+            onChanged: (newItemData) =>
+                setState(() => _bundleItems[index] = newItemData),
+            onRemove: () => setState(() => _bundleItems.removeAt(index)),
+          );
+        }),
+        OutlinedButton.icon(
+          onPressed: () {
+            setState(() {
+              _bundleItems.add(defaultItemData);
+            });
+          },
+          icon: const Icon(Icons.add, color: AppColors.primaryOrange),
+          label: const Text(
+            'إضافة منتج للباقة',
+            style: TextStyle(color: AppColors.primaryNavy),
           ),
-        ],
-      );
-    } else if (_selectedOfferType == ' خطأ ') {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextFormField(
-            initialValue: _percentageDiscount?.toString(),
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'نسبة الخصم (%)',
-              hintText: 'مثال: 10 أو 25',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(8)),
-              ),
-              prefixIcon: Icon(Icons.percent),
-            ),
-            onChanged: (v) => _percentageDiscount = double.tryParse(v),
-            validator: (v) =>
-                (v == null ||
-                    double.tryParse(v) == null ||
-                    (double.tryParse(v) ?? 0) > 100)
-                ? 'ادخل نسبة صحيحة بين 1 و 100'
-                : null,
+          style: OutlinedButton.styleFrom(
+            side: const BorderSide(color: AppColors.primaryOrange),
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'الخصم سيتم تطبيقه على الإجمالي حالياً (يمكن إضافة خيارات للتخصيص لاحقاً).',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ],
-      );
-    }
-
-    return const SizedBox.shrink();
+        ),
+      ],
+    );
   }
 
-  // 💡 معاينة العرض المحدثة (بدون تغيير)
   void _previewOffer() {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('معاينة العرض'),
+        title: const Text(
+          'معاينة العرض',
+          style: TextStyle(color: AppColors.primaryNavy),
+        ),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'العنوان: **${_titleController.text}**',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                'العنوان: ${_titleController.text}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primaryNavy,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'نوع العرض: باقة بسعر ثابت',
+                style: TextStyle(fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 6),
               Text(
-                'النوع: **${_selectedOfferType ?? 'لم يحدد'}**',
-                style: const TextStyle(fontWeight: FontWeight.w500),
+                'السعر الثابت: ${_fixedPrice ?? 0} جنيه',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primaryOrange,
+                ),
               ),
               const SizedBox(height: 10),
               Text('التفاصيل: ${_descriptionController.text}'),
@@ -670,14 +551,16 @@ class _AddOfferPageState extends State<AddOfferPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('اغلاق'),
+            child: const Text(
+              'اغلاق',
+              style: TextStyle(color: AppColors.primaryOrange),
+            ),
           ),
         ],
       ),
     );
   }
 
-  // 💡 إعادة بناء الـ fields الأساسية (بدون تغيير)
   Widget _buildBasicFields() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -687,7 +570,10 @@ class _AddOfferPageState extends State<AddOfferPage> {
           decoration: InputDecoration(
             labelText: 'عنوان العرض',
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            prefixIcon: const Icon(Icons.tag_faces),
+            prefixIcon: const Icon(
+              Icons.tag_faces,
+              color: AppColors.primaryOrange,
+            ),
           ),
           validator: (v) =>
               (v == null || v.isEmpty) ? 'ادخل عنوان العرض' : null,
@@ -699,21 +585,27 @@ class _AddOfferPageState extends State<AddOfferPage> {
           decoration: InputDecoration(
             labelText: 'تفاصيل العرض',
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            prefixIcon: const Icon(Icons.description),
+            prefixIcon: const Icon(
+              Icons.description,
+              color: AppColors.primaryOrange,
+            ),
           ),
           validator: (v) =>
               (v == null || v.isEmpty) ? 'ادخل تفاصيل العرض' : null,
         ),
         const SizedBox(height: 12),
-        // أزرار الصورة
         Row(
           children: [
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: _pickImage,
-                icon: const Icon(Icons.image),
+                icon: const Icon(Icons.image, color: AppColors.primaryNavy),
                 label: Text(
                   _selectedImage == null ? 'اختر صورة للعرض' : 'تم اختيار صورة',
+                  style: const TextStyle(color: AppColors.primaryNavy),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primaryNavy),
                 ),
               ),
             ),
@@ -739,7 +631,8 @@ class _AddOfferPageState extends State<AddOfferPage> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _uploadedImageUrl != null
                       ? Colors.green
-                      : Colors.blueAccent,
+                      : AppColors.primaryOrange,
+                  foregroundColor: Colors.white,
                 ),
               ),
             ),
@@ -759,18 +652,16 @@ class _AddOfferPageState extends State<AddOfferPage> {
     );
   }
 
-  // ----------------------------------------------------------------------
-  // ----------------------------------------------------------------------
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.lightBg,
       appBar: AppBar(
         title: Text(
           'إضافة عرض${widget.storeName != null ? ' - ${widget.storeName}' : ''}',
         ),
         centerTitle: true,
-        backgroundColor: Colors.blueAccent,
+        backgroundColor: AppColors.primaryNavy,
         foregroundColor: Colors.white,
         actions: [
           IconButton(
@@ -804,7 +695,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
               children: [
                 // 1. كارت تفاصيل العرض الأساسية
                 Card(
-                  elevation: 4,
+                  elevation: 2,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -813,9 +704,13 @@ class _AddOfferPageState extends State<AddOfferPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
+                        const Text(
                           'تفاصيل العرض الأساسية',
-                          style: Theme.of(context).textTheme.titleLarge,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primaryNavy,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         _buildBasicFields(),
@@ -825,14 +720,16 @@ class _AddOfferPageState extends State<AddOfferPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // 2. حالة التحميل أو عرض نموذج إدخال العروض
+                // 2. كارت نوع العرض
                 _isLoadingItems
                     ? const Center(
                         child: Padding(
                           padding: EdgeInsets.all(32.0),
                           child: Column(
                             children: [
-                              CircularProgressIndicator(),
+                              CircularProgressIndicator(
+                                color: AppColors.primaryOrange,
+                              ),
                               SizedBox(height: 10),
                               Text('جاري تحميل أصناف المحل...'),
                             ],
@@ -840,7 +737,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
                         ),
                       )
                     : Card(
-                        elevation: 4,
+                        elevation: 2,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -849,46 +746,41 @@ class _AddOfferPageState extends State<AddOfferPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
-                                'تحديد نوع العرض',
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                              const SizedBox(height: 12),
-                              DropdownButtonFormField<String>(
-                                decoration: const InputDecoration(
-                                  labelText: 'اختر نوع العرض',
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.all(
-                                      Radius.circular(8),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'نوع العرض',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.primaryNavy,
                                     ),
                                   ),
-                                ),
-                                value: _selectedOfferType,
-                                items: _offerTypes
-                                    .map(
-                                      (e) => DropdownMenuItem(
-                                        value: e,
-                                        child: Text(e),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryOrange.withValues(
+                                        alpha: 0.1,
                                       ),
-                                    )
-                                    .toList(),
-                                onChanged: (String? newValue) {
-                                  setState(() {
-                                    _selectedOfferType = newValue;
-                                    // إعادة تعيين تفاصيل العروض القديمة
-                                    _buyItems = [];
-                                    _getFreeItems = [];
-                                    _bundleItems = [];
-                                    _fixedPrice = null;
-                                    _percentageDiscount = null;
-                                  });
-                                },
-                                validator: (v) => v == null
-                                    ? 'الرجاء اختيار نوع العرض'
-                                    : null,
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: const Text(
+                                      'باقة بسعر ثابت',
+                                      style: TextStyle(
+                                        color: AppColors.primaryOrange,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 16),
-                              _buildOfferSpecificFields(), // واجهة الإدخال حسب النوع
+                              _buildOfferSpecificFields(),
                             ],
                           ),
                         ),
@@ -898,7 +790,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
 
                 // 3. كارت مدة العرض وحالة التفعيل
                 Card(
-                  elevation: 4,
+                  elevation: 2,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -907,9 +799,13 @@ class _AddOfferPageState extends State<AddOfferPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
+                        const Text(
                           'مدة العرض وحالته',
-                          style: Theme.of(context).textTheme.titleLarge,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primaryNavy,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -917,14 +813,34 @@ class _AddOfferPageState extends State<AddOfferPage> {
                             Expanded(
                               child: OutlinedButton(
                                 onPressed: () => _pickDate(isStart: true),
-                                child: Text('من: ${_formatDate(_startDate)}'),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(
+                                    color: AppColors.primaryNavy,
+                                  ),
+                                ),
+                                child: Text(
+                                  'من: ${_formatDate(_startDate)}',
+                                  style: const TextStyle(
+                                    color: AppColors.primaryNavy,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: OutlinedButton(
                                 onPressed: () => _pickDate(isStart: false),
-                                child: Text('إلى: ${_formatDate(_endDate)}'),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(
+                                    color: AppColors.primaryNavy,
+                                  ),
+                                ),
+                                child: Text(
+                                  'إلى: ${_formatDate(_endDate)}',
+                                  style: const TextStyle(
+                                    color: AppColors.primaryNavy,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -933,9 +849,13 @@ class _AddOfferPageState extends State<AddOfferPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('حالة العرض'),
+                            const Text(
+                              'حالة العرض',
+                              style: TextStyle(fontWeight: FontWeight.w500),
+                            ),
                             Switch(
                               value: _active,
+                              activeColor: AppColors.primaryOrange,
                               onChanged: (v) => setState(() => _active = v),
                             ),
                           ],
@@ -955,7 +875,8 @@ class _AddOfferPageState extends State<AddOfferPage> {
                         icon: const Icon(Icons.visibility),
                         label: const Text('معاينة'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.grey[700],
+                          backgroundColor: AppColors.primaryNavy,
+                          foregroundColor: Colors.white,
                         ),
                         onPressed: _previewOffer,
                       ),
@@ -975,7 +896,8 @@ class _AddOfferPageState extends State<AddOfferPage> {
                             : const Icon(Icons.save),
                         label: Text(_isSaving ? 'جاري الحفظ...' : 'حفظ العرض'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green[700],
+                          backgroundColor: AppColors.primaryOrange,
+                          foregroundColor: Colors.white,
                         ),
                         onPressed: (_isSaving || _isLoadingItems)
                             ? null

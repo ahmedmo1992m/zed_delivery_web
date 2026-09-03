@@ -10,12 +10,139 @@ import 'package:logger/logger.dart';
 import 'package:rxdart/rxdart.dart'; // مهم للـ combineLatest2 في العداد
 import 'package:url_launcher/url_launcher.dart'; // لإجراء المكالمات
 import 'privacy_policy_page.dart';
+import 'dart:math';
 
 import 'mandoob_login_page.dart';
 import 'agent_wallet_screen.dart';
 import 'mandoob_profile_page.dart';
 import 'in_delivery_orders_page.dart';
 import 'completed_orders_page.dart';
+
+class SearchingOrdersWidget extends StatefulWidget {
+  const SearchingOrdersWidget({super.key});
+
+  @override
+  State<SearchingOrdersWidget> createState() => _SearchingOrdersWidgetState();
+}
+
+class _SearchingOrdersWidgetState extends State<SearchingOrdersWidget>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _rotation;
+  late Animation<double> _scale;
+
+  final List<String> messages = [
+    'جاري البحث عن أوردرات...',
+    'بندور على أقرب طلب ليك 🔍',
+    'خليك جاهز 🚀',
+    'أي لحظة هيجيلك أوردر 👀',
+  ];
+
+  int currentMessageIndex = 0;
+  Timer? _textTimer;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat();
+
+    _rotation = Tween<double>(
+      begin: 0,
+      end: 2 * pi,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.linear));
+
+    _scale = Tween<double>(
+      begin: 0.9,
+      end: 1.1,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+
+    _textTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      setState(() {
+        currentMessageIndex = (currentMessageIndex + 1) % messages.length;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _textTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedBuilder(
+            animation: _controller,
+            builder: (_, __) {
+              return Transform.rotate(
+                angle: _rotation.value,
+                child: Transform.scale(
+                  scale: _scale.value,
+                  child: Container(
+                    width: 140,
+                    height: 140,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [Colors.blue.shade400, Colors.blue.shade700],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.blue.withValues(alpha: 0.4),
+                          blurRadius: 20,
+                          spreadRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.delivery_dining,
+                      size: 70,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 40),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 500),
+            transitionBuilder: (child, animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.3),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: Text(
+              messages[currentMessageIndex],
+              key: ValueKey(currentMessageIndex),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: Colors.blueGrey,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class MandoobHomePage extends StatefulWidget {
   final String agentName;
@@ -837,9 +964,9 @@ class _MandoobHomePageState extends State<MandoobHomePage> {
     final String clientAddress =
         data['customerAddress'] ??
         'عنوان التسليم غير متوفر'; // كان: clientAddress
-    // final double deliveryPrice = (data['deliveryPrice'] is num)
-    // ? data['deliveryPrice'].toDouble()
-    // : 0.0;
+    final double deliveryPrice = (data['deliveryPrice'] is num)
+        ? data['deliveryPrice'].toDouble()
+        : 0.0;
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 5),
@@ -874,8 +1001,41 @@ class _MandoobHomePageState extends State<MandoobHomePage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const Divider(height: 20), // فاصل
             const SizedBox(height: 8),
+            Container(
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.green, width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.local_shipping,
+                    color: Colors.green,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'سعر التوصيل:',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '$deliveryPrice جنيه',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.green,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const Divider(height: 20), // فاصل
 
             const Divider(),
             Row(
@@ -919,474 +1079,385 @@ class _MandoobHomePageState extends State<MandoobHomePage> {
   Widget build(BuildContext context) {
     bool isAgentActive = _agentData?['isActive'] ?? true;
 
-    return WillPopScope(
-      onWillPop: () async => false,
-      child: DefaultTabController(
-        length: 2,
-        child: Scaffold(
-          appBar: AppBar(
-            title: Text(
-              'أهلاً بك يا ${widget.agentName}',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            centerTitle: true,
-            backgroundColor: Colors.blue,
-            iconTheme: const IconThemeData(color: Colors.white),
-            actions: [
-              Builder(
-                builder: (BuildContext builderContext) {
-                  return IconButton(
-                    icon: const Icon(Icons.menu, color: Colors.white),
-                    onPressed: () {
-                      Scaffold.of(builderContext).openEndDrawer();
-                    },
-                    tooltip: 'القائمة',
-                  );
-                },
-              ),
-            ],
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          'أهلاً بك يا ${widget.agentName}',
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
           ),
-          endDrawer: Drawer(
-            width: MediaQuery.of(context).size.width * 0.75,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(20),
-                bottomLeft: Radius.circular(20),
-              ),
+        ),
+        centerTitle: true,
+        backgroundColor: Colors.blue,
+        iconTheme: const IconThemeData(color: Colors.white),
+        actions: [
+          Builder(
+            builder: (BuildContext builderContext) {
+              return IconButton(
+                icon: const Icon(Icons.menu, color: Colors.white),
+                onPressed: () {
+                  Scaffold.of(builderContext).openEndDrawer();
+                },
+                tooltip: 'القائمة',
+              );
+            },
+          ),
+        ],
+      ),
+      endDrawer: Drawer(
+        width: MediaQuery.of(context).size.width * 0.75,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(20),
+            bottomLeft: Radius.circular(20),
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.blue, Colors.blue],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.blue, Colors.blue],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+          ),
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              DrawerHeader(
+                margin: EdgeInsets.zero,
+                padding: EdgeInsets.zero,
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.person_pin_circle,
+                        size: 80,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        widget.agentName,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Text(
+                        widget.agentPhone,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  DrawerHeader(
-                    margin: EdgeInsets.zero,
-                    padding: EdgeInsets.zero,
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.person_pin_circle,
-                            size: 80,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            widget.agentName,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            widget.agentPhone,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: isAgentActive
+                      ? Colors.green.shade100
+                      : Colors.red.shade100,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isAgentActive
+                        ? Colors.green.shade700
+                        : Colors.red.shade700,
+                    width: 2,
                   ),
-                  const SizedBox(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isAgentActive ? Icons.check_circle : Icons.cancel,
                       color: isAgentActive
-                          ? Colors.green.shade100
-                          : Colors.red.shade100,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isAgentActive
-                            ? Colors.green.shade700
-                            : Colors.red.shade700,
-                        width: 2,
-                      ),
+                          ? Colors.green.shade700
+                          : Colors.red.shade700,
+                      size: 28,
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          isAgentActive ? Icons.check_circle : Icons.cancel,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isAgentActive
+                            ? 'حسابك نشط وجاهز لاستقبال الطلبات.'
+                            : 'حسابك غير نشط حالياً. يرجى التواصل مع الإدارة.',
+                        style: TextStyle(
                           color: isAgentActive
                               ? Colors.green.shade700
                               : Colors.red.shade700,
-                          size: 28,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            isAgentActive
-                                ? 'حسابك نشط وجاهز لاستقبال الطلبات.'
-                                : 'حسابك غير نشط حالياً. يرجى التواصل مع الإدارة.',
-                            style: TextStyle(
-                              color: isAgentActive
-                                  ? Colors.green.shade700
-                                  : Colors.red.shade700,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ListTile(
-                    leading: const Icon(
-                      Icons.account_balance_wallet,
-                      color: Colors.white,
-                    ),
-                    title: const Text(
-                      'المحفظة',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              AgentWalletScreen(agentPhone: widget.agentPhone),
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(color: Colors.white70, height: 20),
-                  ListTile(
-                    leading: const Icon(Icons.person, color: Colors.white),
-                    title: const Text(
-                      'تعديل بياناتي',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              MandoobProfilePage(agentId: widget.agentPhone),
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(color: Colors.white70, height: 20),
-                  ListTile(
-                    leading: const Icon(Icons.history, color: Colors.white),
-                    title: const Text(
-                      'الأوردرات المكتملة',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => CompletedOrdersPage(
-                            agentPhone: widget.agentPhone,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(color: Colors.blueGrey, height: 30),
-
-                  // ===== الدعم والمساعدة =====
-                  ListTile(
-                    leading: const Icon(
-                      Icons.support_agent,
-                      color: Colors.orange,
-                      size: 26,
-                    ),
-                    title: const Text(
-                      'الدعم والمساعدة',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.orange,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onTap: () async {
-                      Navigator.pop(context);
-
-                      final phone = '0201556798005';
-                      final Uri whatsappUri = Uri.parse('https://wa.me/$phone');
-
-                      if (await canLaunchUrl(whatsappUri)) {
-                        await launchUrl(
-                          whatsappUri,
-                          mode: LaunchMode.externalApplication,
-                        );
-                      } else {
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('لا يمكن فتح واتساب على هذا الجهاز'),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  const Divider(color: Colors.blueGrey, height: 30),
-                  ListTile(
-                    leading: const Icon(Icons.privacy_tip, color: Colors.grey),
-                    title: const Text(
-                      'السياسات والخصوصية',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.grey,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const PrivacyPolicyPage(),
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(color: Colors.blueGrey, height: 30),
-                  ListTile(
-                    leading: Icon(
-                      _locationStatusMessage.contains('نشط')
-                          ? Icons.location_on
-                          : Icons.location_off,
-                      color: _locationStatusMessage.contains('نشط')
-                          ? Colors.lightGreenAccent
-                          : Colors.orangeAccent,
-                    ),
-                    title: Text(
-                      _locationStatusMessage,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: _locationStatusMessage.contains('نشط')
-                            ? Colors.lightGreenAccent
-                            : Colors.orangeAccent,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
-                  ),
-                  const Divider(color: Colors.white70, height: 20),
-                  ListTile(
-                    leading: const Icon(Icons.logout, color: Colors.white),
-                    title: const Text(
-                      'تسجيل الخروج',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(context);
-                      _logout();
-                    },
-                  ),
-                  const Divider(color: Colors.blueGrey, height: 30),
-                ],
-              ),
-            ),
-          ),
-          body: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 10,
+                  ],
                 ),
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            InDeliveryOrdersPage(agentPhone: widget.agentPhone),
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(
+                  Icons.account_balance_wallet,
+                  color: Colors.white,
+                ),
+                title: const Text(
+                  'المحفظة',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          AgentWalletScreen(agentPhone: widget.agentPhone),
+                    ),
+                  );
+                },
+              ),
+              const Divider(color: Colors.white70, height: 20),
+              ListTile(
+                leading: const Icon(Icons.person, color: Colors.white),
+                title: const Text(
+                  'تعديل بياناتي',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          MandoobProfilePage(agentId: widget.agentPhone),
+                    ),
+                  );
+                },
+              ),
+              const Divider(color: Colors.white70, height: 20),
+              ListTile(
+                leading: const Icon(Icons.history, color: Colors.white),
+                title: const Text(
+                  'الأوردرات المكتملة',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          CompletedOrdersPage(agentPhone: widget.agentPhone),
+                    ),
+                  );
+                },
+              ),
+              const Divider(color: Colors.blueGrey, height: 30),
+
+              // ===== الدعم والمساعدة =====
+              ListTile(
+                leading: const Icon(
+                  Icons.support_agent,
+                  color: Colors.orange,
+                  size: 26,
+                ),
+                title: const Text(
+                  'الدعم والمساعدة',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: Colors.orange,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+
+                  final phone = '0201556798005';
+                  final Uri whatsappUri = Uri.parse('https://wa.me/$phone');
+
+                  if (await canLaunchUrl(whatsappUri)) {
+                    await launchUrl(
+                      whatsappUri,
+                      mode: LaunchMode.externalApplication,
+                    );
+                  } else {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('لا يمكن فتح واتساب على هذا الجهاز'),
                       ),
                     );
-                  },
-                  icon: const Icon(
-                    Icons.delivery_dining,
-                    color: Colors.white,
-                    size: 28,
-                  ),
-                  label: Text(
-                    'أوردرات قيد التوصيل ($_inDeliveryOrdersCount)',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 15,
-                      horizontal: 20,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    elevation: 8,
-                  ),
-                ),
+                  }
+                },
               ),
-              Container(
-                margin: const EdgeInsets.symmetric(
-                  horizontal: 16.0,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade100,
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: TabBar(
-                  indicatorSize: TabBarIndicatorSize.tab,
-                  indicator: BoxDecoration(
-                    borderRadius: BorderRadius.circular(15),
-                    color: Colors.blue,
-                  ),
-                  labelColor: Colors.white,
-                  unselectedLabelColor: Colors.blue,
-                  labelStyle: const TextStyle(
+              const Divider(color: Colors.blueGrey, height: 30),
+              ListTile(
+                leading: const Icon(Icons.privacy_tip, color: Colors.grey),
+                title: const Text(
+                  'السياسات والخصوصية',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: Colors.grey,
                     fontWeight: FontWeight.bold,
-                    fontSize: 16,
                   ),
-                  tabs: const [
-                    Tab(text: 'أوردرات زد'),
-                    Tab(text: 'أوردرات توصيل'),
-                  ],
                 ),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const PrivacyPolicyPage(),
+                    ),
+                  );
+                },
               ),
-              Expanded(
-                child: TabBarView(
-                  children: [
-                    StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('orders')
-                          .where('status', isEqualTo: 'pending')
-                          .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        if (snapshot.hasError) {
-                          return Center(child: Text('خطأ: ${snapshot.error}'));
-                        }
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                          return const Center(
-                            child: Text('لا توجد أوردرات محلات معلقة حالياً.'),
-                          );
-                        }
-
-                        final relevantDocs = snapshot.data!.docs.where((doc) {
-                          final data = doc.data() as Map<String, dynamic>;
-                          // تم إزالة التحقق من hiddenOrderIds
-                          return data.containsKey('storeName');
-                        }).toList();
-
-                        if (relevantDocs.isEmpty) {
-                          return const Center(
-                            child: Text(
-                              'لا توجد أوردرات محلات معلقة لك حالياً.',
-                            ),
-                          );
-                        }
-
-                        return ListView.builder(
-                          padding: const EdgeInsets.all(16.0),
-                          itemCount: relevantDocs.length,
-                          itemBuilder: (context, index) {
-                            return _buildStoreOrderCard(
-                              relevantDocs[index],
-                              context,
-                            );
-                          },
-                        );
-                      },
-                    ),
-                    StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('client_orders')
-                          .where('status', isEqualTo: 'pending')
-                          .snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        if (snapshot.hasError) {
-                          return Center(child: Text('خطأ: ${snapshot.error}'));
-                        }
-                        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                          return const Center(
-                            child: Text('لا توجد أوردرات عملاء معلقة حالياً.'),
-                          );
-                        }
-
-                        final relevantDocs = snapshot.data!.docs;
-
-                        if (relevantDocs.isEmpty) {
-                          return const Center(
-                            child: Text(
-                              'لا توجد أوردرات عملاء معلقة لك حالياً.',
-                            ),
-                          );
-                        }
-
-                        return ListView.builder(
-                          padding: const EdgeInsets.all(16.0),
-                          itemCount: relevantDocs.length,
-                          itemBuilder: (context, index) {
-                            return _buildClientOrderCard(
-                              relevantDocs[index],
-                              context,
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ],
+              const Divider(color: Colors.blueGrey, height: 30),
+              ListTile(
+                leading: Icon(
+                  _locationStatusMessage.contains('نشط')
+                      ? Icons.location_on
+                      : Icons.location_off,
+                  color: _locationStatusMessage.contains('نشط')
+                      ? Colors.lightGreenAccent
+                      : Colors.orangeAccent,
                 ),
+                title: Text(
+                  _locationStatusMessage,
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: _locationStatusMessage.contains('نشط')
+                        ? Colors.lightGreenAccent
+                        : Colors.orangeAccent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                },
               ),
+              const Divider(color: Colors.white70, height: 20),
+              ListTile(
+                leading: const Icon(Icons.logout, color: Colors.white),
+                title: const Text(
+                  'تسجيل الخروج',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _logout();
+                },
+              ),
+              const Divider(color: Colors.blueGrey, height: 30),
             ],
           ),
         ),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10),
+            child: ElevatedButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) =>
+                        InDeliveryOrdersPage(agentPhone: widget.agentPhone),
+                  ),
+                );
+              },
+              icon: const Icon(
+                Icons.delivery_dining,
+                color: Colors.white,
+                size: 28,
+              ),
+              label: Text(
+                'أوردرات قيد التوصيل ($_inDeliveryOrdersCount)',
+                style: const TextStyle(
+                  fontSize: 20,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 15,
+                  horizontal: 20,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                elevation: 8,
+              ),
+            ),
+          ),
+
+          Expanded(
+            child: StreamBuilder<List<QueryDocumentSnapshot>>(
+              stream: Rx.combineLatest2(
+                FirebaseFirestore.instance
+                    .collection('orders')
+                    .where('status', isEqualTo: 'pending')
+                    .snapshots(),
+                FirebaseFirestore.instance
+                    .collection('client_orders')
+                    .where('status', isEqualTo: 'pending')
+                    .snapshots(),
+                (ordersSnap, clientOrdersSnap) {
+                  return [...ordersSnap.docs, ...clientOrdersSnap.docs];
+                },
+              ),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(child: Text('خطأ: ${snapshot.error}'));
+                }
+                final allOrders = snapshot.data ?? [];
+                if (allOrders.isEmpty) {
+                  return const SearchingOrdersWidget();
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: allOrders.length,
+                  itemBuilder: (context, index) {
+                    final doc = allOrders[index];
+                    final data = doc.data() as Map<String, dynamic>;
+                    if (data.containsKey('storeName')) {
+                      return _buildStoreOrderCard(doc, context);
+                    } else {
+                      return _buildClientOrderCard(doc, context);
+                    }
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
