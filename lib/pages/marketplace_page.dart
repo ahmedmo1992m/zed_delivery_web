@@ -1487,15 +1487,23 @@ class _MarketplacePageState extends State<MarketplacePage>
                                             ],
                                           ),
                                         ),
-                                        Radio<String>(
-                                          value: service['title'] as String,
+                                        RadioGroup<String?>(
                                           groupValue: selectedService,
-                                          activeColor: AppTheme.accentOrange,
                                           onChanged: (val) {
                                             setDialogState(() {
                                               selectedService = val;
                                             });
                                           },
+                                          child: Column(
+                                            children: services.map((service) {
+                                              return Radio<String>(
+                                                value:
+                                                    service['title'] as String,
+                                                activeColor:
+                                                    AppTheme.accentOrange,
+                                              );
+                                            }).toList(),
+                                          ),
                                         ),
                                       ],
                                     ),

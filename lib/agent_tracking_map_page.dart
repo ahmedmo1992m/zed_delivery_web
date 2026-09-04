@@ -6,7 +6,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class AgentTrackingMapPage extends StatefulWidget {
   final String orderId;
@@ -375,11 +374,7 @@ class _AgentTrackingMapPageState extends State<AgentTrackingMapPage> {
               style: IconButton.styleFrom(
                 backgroundColor: Colors.green.shade50,
               ),
-              icon: const FaIcon(
-                FontAwesomeIcons.whatsapp,
-                color: Colors.green,
-                size: 18,
-              ),
+              icon: const Icon(Icons.chat, color: Colors.green, size: 18),
               onPressed: () async {
                 String cleanPhone = phone
                     .toString()

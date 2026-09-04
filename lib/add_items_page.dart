@@ -618,7 +618,7 @@ class _AddItemsPageState extends State<AddItemsPage>
                       }
                       final docs = snap.data!.docs;
                       return DropdownButtonFormField<String>(
-                        value: _selectedCategoryId?.isNotEmpty == true
+                        initialValue: _selectedCategoryId?.isNotEmpty == true
                             ? _selectedCategoryId
                             : null,
                         decoration: InputDecoration(
@@ -663,7 +663,7 @@ class _AddItemsPageState extends State<AddItemsPage>
                       const SizedBox(width: 8),
                       Switch(
                         value: _available,
-                        activeColor: BngezTheme.accentOrange,
+                        activeThumbColor: BngezTheme.accentOrange,
                         onChanged: (v) => setState(() => _available = v),
                       ),
                       const Spacer(),

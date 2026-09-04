@@ -590,7 +590,7 @@ class _SuperAdminManageAgentsPageState
                     _showHighDuesAgentsOnly = newValue;
                   });
                 },
-                activeColor: Colors.red.shade300,
+                activeThumbColor: Colors.red.shade300,
                 inactiveThumbColor: Colors.grey.shade400,
               ),
             ],
@@ -609,7 +609,7 @@ class _SuperAdminManageAgentsPageState
                     _showOnlineAgentsOnly = newValue;
                   });
                 },
-                activeColor: Colors.green.shade300,
+                activeThumbColor: Colors.green.shade300,
                 inactiveThumbColor: Colors.grey.shade400,
               ),
             ],

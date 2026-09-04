@@ -346,7 +346,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
                         borderRadius: BorderRadius.all(Radius.circular(8)),
                       ),
                     ),
-                    value: selectedItemModel,
+                    initialValue: selectedItemModel,
                     items: _availableItems
                         .map(
                           (e) =>
@@ -377,7 +377,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
                         borderRadius: BorderRadius.all(Radius.circular(8)),
                       ),
                     ),
-                    value: currentSize,
+                    initialValue: currentSize,
                     items: selectedItemModel.sizes
                         .map((e) => DropdownMenuItem(value: e, child: Text(e)))
                         .toList(),
@@ -855,7 +855,7 @@ class _AddOfferPageState extends State<AddOfferPage> {
                             ),
                             Switch(
                               value: _active,
-                              activeColor: AppColors.primaryOrange,
+                              activeThumbColor: AppColors.primaryOrange,
                               onChanged: (v) => setState(() => _active = v),
                             ),
                           ],

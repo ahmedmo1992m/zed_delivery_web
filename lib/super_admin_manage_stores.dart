@@ -568,7 +568,7 @@ class _SuperAdminManageStoresPageState
                               currentIsOpen = newValue;
                             });
                           },
-                          activeColor: BngezTheme.accentOrange,
+                          activeThumbColor: BngezTheme.accentOrange,
                           inactiveTrackColor: Colors.red.shade200,
                         ),
                       ],

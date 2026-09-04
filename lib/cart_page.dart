@@ -1596,38 +1596,42 @@ class _CartPageState extends State<CartPage> {
               ),
               child: Column(
                 children: [
-                  RadioListTile<String>(
-                    title: const Text(
-                      'كاش عند الاستلام',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: const Text('الدفع نقدًا للطيار عند الاستلام'),
-                    value: 'cash',
+                  RadioGroup<String>(
                     groupValue: paymentMethod,
-                    activeColor: BngezTheme.accentOrange,
                     onChanged: (val) {
-                      setState(() {
-                        paymentMethod = val!;
-                      });
+                      if (val != null) {
+                        setState(() {
+                          paymentMethod = val;
+                        });
+                      }
                     },
-                  ),
-                  const Divider(height: 1),
-                  RadioListTile<String>(
-                    title: const Text(
-                      'محفظة إلكترونية / إنستا باي',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                    child: Column(
+                      children: [
+                        RadioListTile<String>(
+                          title: const Text(
+                            'كاش عند الاستلام',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: const Text(
+                            'الدفع نقدًا للطيار عند الاستلام',
+                          ),
+                          value: 'cash',
+                          activeColor: BngezTheme.accentOrange,
+                        ),
+                        const Divider(height: 1),
+                        RadioListTile<String>(
+                          title: const Text(
+                            'محفظة إلكترونية / إنستا باي',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: const Text(
+                            'التحويل مسبقًا من أي محفظة أو تطبيق إنستا باي',
+                          ),
+                          value: 'vodafone_cash',
+                          activeColor: BngezTheme.accentOrange,
+                        ),
+                      ],
                     ),
-                    subtitle: const Text(
-                      'التحويل مسبقًا من أي محفظة أو تطبيق إنستا باي',
-                    ),
-                    value: 'vodafone_cash',
-                    groupValue: paymentMethod,
-                    activeColor: BngezTheme.accentOrange,
-                    onChanged: (val) {
-                      setState(() {
-                        paymentMethod = val!;
-                      });
-                    },
                   ),
                 ],
               ),

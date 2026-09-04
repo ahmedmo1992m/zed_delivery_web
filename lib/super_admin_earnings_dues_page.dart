@@ -1172,7 +1172,7 @@ class _SuperAdminEarningsDuesPageState extends State<SuperAdminEarningsDuesPage>
                     _filterManagers();
                   });
                 },
-                activeColor: Colors.red.shade300,
+                activeThumbColor: Colors.red.shade300,
                 inactiveThumbColor: Colors.grey.shade400,
               ),
             ],

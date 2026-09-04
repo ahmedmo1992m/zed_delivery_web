@@ -945,7 +945,7 @@ class OrderPageState extends State<OrderPage> {
               ),
               Switch(
                 value: _isStoreOpen,
-                activeColor: Colors.green,
+                activeThumbColor: Colors.green,
                 inactiveThumbColor: Colors.red,
                 onChanged: (value) async {
                   setState(() {

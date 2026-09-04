@@ -6,7 +6,6 @@ import 'rating_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'pages/marketplace_page.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'agent_tracking_map_page.dart';
 
 class OrderTrackingPage extends StatefulWidget {
@@ -496,11 +495,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                   style: IconButton.styleFrom(
                     backgroundColor: Colors.green.shade50,
                   ),
-                  icon: const FaIcon(
-                    FontAwesomeIcons.whatsapp,
-                    color: Colors.green,
-                    size: 20,
-                  ),
+                  icon: const Icon(Icons.chat, color: Colors.green, size: 20),
                   onPressed: () async {
                     String phone = orderData['agentPhone']
                         .toString()
